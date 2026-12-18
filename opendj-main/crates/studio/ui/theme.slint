@@ -1,0 +1,200 @@
+// Colours and the small controls the Studio window and the piano roll share.
+// Every colour is a token in crates/skin/studio-tokens.toml: a Studio skin
+// (add-studio-skins) sets them from Rust. The defaults here are written by
+// scripts/skin_tokens.py.
+
+export global Theme {
+    in property <color> bg: #101112;
+    in property <color> panel: #161819;
+    in property <color> panel-2: #1b1d1f;
+    in property <color> slot: #1e2022;
+    in property <color> slot-hover: #26292b;
+    in property <color> line: #2a2d30;
+    in property <color> text: #e8e8ea;
+    in property <color> dim: #8b8d91;
+    in property <color> faint: #55585c;
+    in property <color> accent: #b69cff;
+    in property <color> accent-dark: #8c72d9;
+    in property <color> select: #4a4a4d;
+    in property <color> playing: #7ee08a;
+    in property <color> queued: #ffd166;
+    in property <color> effect: #ff9f5a;
+    in property <color> midi-fx: #ffd166;
+    in property <color> return-a: #8c72d9;
+    in property <color> return-b: #5d8cc9;
+    in property <color> on-text: #101112;
+    in property <color> on-text-dim: #10111299;
+    in property <color> on-text-soft: #101112cc;
+    in property <color> row: #161819;
+    in property <color> row-alt: #101112;
+    in property <color> row-selected-text: #ffffff;
+    in property <color> row-selected-dim: #ffffffcc;
+    in property <color> well: #0b0c0d;
+    in property <color> arrange-bg: #0c0d0e;
+    in property <color> arrange-ruler: #141517;
+    in property <color> tick: #2a2d30;
+    in property <color> tick-major: #3a3d42;
+    in property <color> lane: #121315;
+    in property <color> lane-head: #1b1d1f;
+    in property <color> clip-off: #2a2b2e;
+    in property <color> clip-off-bar: #3a3b3e;
+    in property <color> playhead: #ffffff;
+    in property <color> solo: #5d8cc9;
+    in property <color> solo-bright: #5aa9e6;
+    in property <color> arm: #e85d5d;
+    // A frozen track's freeze button.
+    in property <color> frozen: #8ccbe6;
+    in property <color> danger: #ff6b6b;
+    in property <color> recording: #d0453a;
+    in property <color> meter-low: #4fc36a;
+    in property <color> button-light: #c9cacd;
+    in property <color> loop-on: #d9d9dc;
+    in property <color> nav-text: #c4c5c8;
+    in property <color> popup-border: #3a3d41;
+    in property <color> shadow: #00000080;
+    in property <color> shade: #000000a0;
+    in property <color> veil: #101112a0;
+    in property <color> veil-strong: #101112aa;
+    in property <color> piano-key-white: #e3e1ea;
+    in property <color> piano-key-black: #2a2c2f;
+    in property <color> piano-key-line: #121314;
+    in property <color> grid-bg: #141516;
+    in property <color> grid-row: #1b1d1f;
+    in property <color> grid-row-black: #161718;
+    in property <color> grid-root: #221f2b;
+    in property <color> grid-shade: #00000050;
+    in property <color> grid-line: #1f2123;
+    in property <color> grid-beat: #2a2d30;
+    in property <color> grid-bar: #3b3e42;
+    in property <color> note-edge: #00000073;
+    in property <color> note-selected: #ffffff;
+    in property <color> velocity-bg: #131415;
+    in property <length> radius: 3px;
+}
+
+export component Pill inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 24px;
+    min-width: 28px;
+    border-radius: 3px;
+    background: on ? Theme.accent : (ta.has-hover ? Theme.slot-hover : Theme.slot);
+    opacity: enabled ? 1 : 0.4;
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        Text {
+            text: label;
+            color: on ? Theme.on-text : Theme.text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A drop-down: the current choice, and a list to pick from.
+export component Picker inherits Rectangle {
+    in property <string> text;
+    in property <[string]> options;
+    in property <length> text-size: 10px;
+    callback picked(int);
+    height: 18px;
+    border-radius: 2px;
+    background: ta.has-hover ? Theme.slot-hover : Theme.slot;
+    HorizontalLayout {
+        padding-left: 5px;
+        padding-right: 4px;
+        spacing: 2px;
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: root.text-size;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        Text { text: "▾"; color: Theme.dim; font-size: 9px; vertical-alignment: center; }
+    }
+    ta := TouchArea { clicked => { popup.show(); } }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height;
+        width: max(root.width, 170px);
+        Rectangle {
+            background: Theme.panel-2;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 2px;
+                for o[i] in root.options: Rectangle {
+                    height: 20px;
+                    background: oa.has-hover ? Theme.select : transparent;
+                    Text {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        text: o;
+                        color: o == root.text ? Theme.accent : Theme.text;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                    oa := TouchArea { clicked => { root.picked(i); } }
+                }
+            }
+        }
+    }
+}
+
+// A search field: a click anywhere in it starts typing, from the left.
+export component SearchBox inherits Rectangle {
+    in property <string> placeholder: "Search";
+    out property <string> text: input.text;
+    callback edited(string);
+    height: 26px;
+    border-radius: 3px;
+    background: Theme.bg;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent-dark : Theme.line;
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    // A magnifier.
+    Path {
+        x: 8px;
+        y: (parent.height - 12px) / 2;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        stroke: Theme.dim;
+        stroke-width: 1.4px;
+        commands: "M 5 1 A 4 4 0 1 1 4.99 1 Z M 8 8 L 11 11";
+    }
+    if input.text == "": Text {
+        x: input.x;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.faint;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    input := TextInput {
+        x: 26px;
+        width: parent.width - 34px;
+        height: parent.height;
+        color: Theme.text;
+        font-size: 12px;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+        single-line: true;
+        edited => { root.edited(self.text); }
+    }
+}

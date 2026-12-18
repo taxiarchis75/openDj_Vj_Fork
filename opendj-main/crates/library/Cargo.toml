@@ -1,0 +1,14 @@
+[package]
+name = "opendj-library"
+description = "The saved music library: tracks, cues, beat grids, playlists and history in SQLite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Without Whisper: the library only reads and writes tracks. Apps that
+# want word timing turn it on through their own engine dependency.
+opendj-engine = { path = "../engine", default-features = false }
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+regex = "1"
+roxmltree = "0.21"

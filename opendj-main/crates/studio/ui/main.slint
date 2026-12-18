@@ -1,0 +1,3566 @@
+// openDJ Studio: a browser on the left, the Session grid with its mixer in
+// the middle, returns A and B and Main on the right, and the selected
+// track's devices along the bottom.
+
+import { Theme, Pill, Picker, SearchBox } from "theme.slint";
+import { ArrangementView, ArrTrack, ArrClip, ArrLane, ArrTake, ArrTakeClip, ArrTick, ArrMark } from "arrangement.slint";
+export { ArrTrack, ArrClip, ArrLane, ArrTake, ArrTakeClip, ArrTick, ArrMark }
+import { TracklistPanel, TlRow, ColRow, SongDrag } from "tracklist.slint";
+export { TlRow, ColRow, SongDrag }
+export { Theme }
+import { Piano, PianoRoll, PianoWindow, PianoRow, PianoNote, PianoGhost, PianoMark, PianoLegend, PianoLane, PianoMenuItem } from "piano_roll.slint";
+export { Piano, PianoWindow, PianoRow, PianoNote, PianoGhost, PianoMark, PianoLegend, PianoLane, PianoMenuItem }
+
+// Slot states, as the audio thread reports them.
+export enum SlotState { empty, stopped, queued, playing, stopping }
+
+export struct SlotData {
+    name: string,
+    color: color,
+    state: SlotState,
+    // Loop length in beats; 0 for an empty slot.
+    beats: float,
+}
+
+export struct ParamData {
+    name: string,
+    value: float,
+    text: string,
+}
+
+// A knob or switch on a built-in device's panel; `index` is its setting.
+export struct KnobData {
+    index: int,
+    name: string,
+    // The knob's position, 0..1 (a list's place for a switch).
+    value: float,
+    text: string,
+    bipolar: bool,
+    // An on/off switch (else a list that steps on a click).
+    toggle: bool,
+    on: bool,
+    // Inside a rack: the macro it follows, plus one (0 for none).
+    mapped: int,
+}
+
+// A setting a macro turns, with its range's two ends as knobs.
+export struct RangeData {
+    name: string,
+    low: KnobData,
+    high: KnobData,
+}
+
+// An EQ Eight band on its graph: place across and down, 0..1.
+export struct DotData {
+    band: int,
+    x: float,
+    y: float,
+    on: bool,
+    gain: bool,
+}
+
+// A device a set lists: a plug-in, or one of the studio's own with its panel.
+// A chain of a rack, as its list shows it.
+export struct ChainData {
+    name: string,
+    // Its volume, as text, and its zone (keys) or pad note.
+    volume: string,
+    zone: string,
+    on: bool,
+    solo: bool,
+    // Its first setting on the rack (volume; pan, on and solo follow).
+    index: int,
+}
+
+// A Drum Rack pad: the note it takes and the sample on it.
+export struct PadData {
+    note: int,
+    name: string,
+    filled: bool,
+    // Its chain on the rack, -1 for an empty pad.
+    chain: int,
+}
+
+export struct DeviceData {
+    name: string,
+    kind: string,
+    note: string,
+    on: bool,
+    // A plug-in, running: its window can open.
+    can-open: bool,
+    // Plays the track's notes (an instrument), rather than its sound.
+    instrument: bool,
+    // Changes the notes on their way to the instrument.
+    midi: bool,
+    // The studio's own device: its panel shows these.
+    builtin: bool,
+    eq: bool,
+    params: [KnobData],
+    knobs: [KnobData],
+    switches: [KnobData],
+    cols: int,
+    rows: int,
+    // Its response, as path commands in a 300 x 100 box, and where 0 dB is.
+    curve: string,
+    zero: float,
+    dots: [DotData],
+    panel-width: float,
+    // A rack: 1 audio effect, 2 instrument, 3 drum, 4 MIDI effect (0 for
+    // any other).
+    rack: int,
+    chains: [ChainData],
+    pads: [PadData],
+    // A rack: the chain whose devices show beside it (-1 for none), and
+    // the macro being mapped (-1 when not mapping).
+    open-chain: int,
+    mapping: int,
+    // In map mode: what the macro being mapped turns, and over what range.
+    ranges: [RangeData],
+    // A device inside a rack: the setting that switches it on.
+    on-index: int,
+}
+
+export struct TrackData {
+    name: string,
+    color: color,
+    // How far through its clip the track is, 0..1; -1 when stopped.
+    progress: float,
+    // A stop is waiting for the next launch point.
+    stopping: bool,
+    // The instrument on the track, as the device row titles it.
+    device: string,
+    drums: bool,
+    // An audio track: recordings, no instrument.
+    audio: bool,
+    // A MIDI track an External Instrument plays: it has an audio input too.
+    external: bool,
+    kind: string,
+    // Where it listens (an audio input, or a MIDI controller), in words.
+    input: string,
+    // The I/O section, as Live's: the pickers' texts.
+    audio-from: string,
+    in-channel: string,
+    midi-from: string,
+    midi-channel: string,
+    // 0 In, 1 Auto, 2 Off.
+    monitor: int,
+    armed: bool,
+    // The activator is off; soloed.
+    muted: bool,
+    solo: bool,
+    audio-to: string,
+    // Shown when the sound goes to Ext. Out.
+    out-channel: string,
+    midi-to: string,
+    // Shown when notes go out over MIDI.
+    midi-to-channel: string,
+    // Its MIDI effects, which lead its chain, then the rest of its devices
+    // (places from midi-count on).
+    midi-chain: [DeviceData],
+    midi-count: int,
+    chain: [DeviceData],
+    // A plug-in plays its notes (the built-in sound isn't shown).
+    plugin-instrument: bool,
+    // The rack whose chain is open (its place, -1 for none), the chain,
+    // its name and its devices (their settings as the rack's).
+    rack-at: int,
+    rack-chain: int,
+    chain-name: string,
+    inner: [DeviceData],
+    // Meter, 0..1 on a dB scale: left (and the mono peak) and right.
+    level: float,
+    level-r: float,
+    // The loudest since the peak was last reset, in dB; below -120 for
+    // none yet.
+    peak: float,
+    // Heard in the cue (outputs 3 and 4).
+    cue: bool,
+    // Fader position 0..1 (0 dB at 60/66) and as text.
+    volume: float,
+    volume-text: string,
+    pan: float,
+    pan-text: string,
+    send-a: float,
+    send-b: float,
+    // The instrument's knobs.
+    params: [ParamData],
+}
+
+struct BrowserItem {
+    name: string,
+    // 0 instrument, 1 audio effect, 2 MIDI effect, 3 folder, 4 clip.
+    kind: int,
+    detail: string,
+    // A device that can be dragged onto a track: its place in the studio's
+    // list of devices, plus one (0 for an item that can't be dragged yet).
+    id: int,
+}
+
+// A device being dragged: from the browser or a track's device bar, to a
+// track's column or a place in the device bar. Each drop target sets `to-*`
+// while the pointer is over it, as `owner`.
+export global Drag {
+    in-out property <bool> active;
+    // Where the pointer is, in the window.
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <string> label;
+    // 0 instrument, 1 audio effect, 2 MIDI effect, 5 sample.
+    in-out property <int> kind;
+    // From the browser: the item's id (see BrowserItem).
+    in-out property <int> item;
+    // From a device bar: the track and the device's place in its chain.
+    in-out property <int> from-track: -1;
+    in-out property <int> from-device: -1;
+    // Option (Alt) held when it was let go: a copy.
+    in-out property <bool> copy;
+    in-out property <int> owner: -1;
+    in-out property <int> to-track: -1;
+    // A place in the chain, -1 for after the last device.
+    in-out property <int> to-place: -1;
+    // A Drum Rack pad's note a sample is over, -1 for none.
+    in-out property <int> to-pad: -1;
+    // Into a rack (its place on the track): a chain, or -2 for a new one.
+    in-out property <int> to-rack: -1;
+    in-out property <int> to-chain: -1;
+    // From inside a rack: its place and the chain (from-device is the
+    // device's place in that chain).
+    in-out property <int> from-rack: -1;
+    in-out property <int> from-chain: -1;
+    callback dropped();
+
+    public function start-from-browser(name: string, kind: int, item: int) {
+        self.label = name;
+        self.kind = kind;
+        self.item = item;
+        self.from-track = -1;
+        self.from-device = -1;
+        self.from-rack = -1;
+        self.from-chain = -1;
+        self.active = true;
+    }
+
+    public function start-from-chain(name: string, kind: int, track: int, device: int) {
+        self.label = name;
+        self.kind = kind;
+        self.item = 0;
+        self.from-track = track;
+        self.from-device = device;
+        self.from-rack = -1;
+        self.from-chain = -1;
+        self.active = true;
+    }
+
+    public function start-from-rack(name: string, kind: int, track: int, rack: int, chain: int, device: int) {
+        self.start-from-chain(name, kind, track, device);
+        self.from-rack = rack;
+        self.from-chain = chain;
+    }
+
+    public function finish(copy: bool) {
+        if self.active && self.to-track >= 0 {
+            self.copy = copy;
+            self.dropped();
+        }
+        self.active = false;
+        self.owner = -1;
+        self.to-track = -1;
+        self.to-place = -1;
+        self.to-pad = -1;
+        self.to-rack = -1;
+        self.to-chain = -1;
+    }
+
+    // A place inside a rack's chain (-2 for a new chain): as `target`.
+    public function target-in(id: int, over: bool, track: int, rack: int, chain: int, place: int) {
+        self.target(id, over, track, place);
+        if over {
+            self.to-rack = rack;
+            self.to-chain = chain;
+        }
+    }
+
+    // A pad under the pointer: as `target`, for a sample.
+    public function target-pad(id: int, over: bool, track: int, place: int, note: int) {
+        self.target(id, over, track, place);
+        if over {
+            self.to-pad = note;
+        } else if self.owner == -1 {
+            self.to-pad = -1;
+        }
+    }
+
+    // A target under the pointer (`over`) takes the drop, and lets go of
+    // it when the pointer leaves.
+    public function target(id: int, over: bool, track: int, place: int) {
+        if over {
+            self.owner = id;
+            self.to-track = track;
+            self.to-place = place;
+            self.to-pad = -1;
+            self.to-rack = -1;
+            self.to-chain = -1;
+        } else if self.owner == id {
+            self.owner = -1;
+            self.to-track = -1;
+            self.to-place = -1;
+            self.to-rack = -1;
+            self.to-chain = -1;
+        }
+    }
+}
+
+// A press that turns into a drag once the pointer has moved a few pixels.
+component DragSource inherits TouchArea {
+    in property <bool> enabled-drag: true;
+    property <length> px;
+    property <length> py;
+    callback begin();
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down {
+            self.px = self.mouse-x;
+            self.py = self.mouse-y;
+        }
+        if e.kind == PointerEventKind.up && Drag.active {
+            Drag.finish(e.modifiers.alt);
+        }
+    }
+    moved => {
+        if self.pressed && self.enabled-drag {
+            if !Drag.active && abs(self.mouse-x - self.px) + abs(self.mouse-y - self.py) > 5px {
+                self.begin();
+            }
+            if Drag.active {
+                Drag.x = self.absolute-position.x + self.mouse-x;
+                Drag.y = self.absolute-position.y + self.mouse-y;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- controls
+
+
+component Readout inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <length> value-width: 56px;
+    HorizontalLayout {
+        spacing: 6px;
+        if title != "": Text {
+            text: title;
+            color: Theme.dim;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: value;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
+            min-width: value-width;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A rotary knob: drag up and down. The arc runs from 7 to 5 o'clock.
+// Its value comes from the model; a `free` knob (not connected yet) keeps
+// its own.
+component Knob inherits Rectangle {
+    in property <string> label;
+    in property <string> display;
+    in property <float> value: 0.5;
+    in property <bool> free;
+    in property <bool> bipolar;
+    in property <length> size: 30px;
+    in property <color> tint: Theme.accent;
+    // Map mode: a press picks the knob (`pressed`) and turning it does
+    // nothing. `badge` is the macro it follows (0 for none); `picked`
+    // marks the macro being mapped.
+    in property <bool> mapping;
+    in property <int> badge;
+    in property <bool> picked;
+    callback changed(float);
+    callback pressed();
+    property <float> local;
+    property <float> shown: free ? local : value;
+    property <float> start-value;
+    property <angle> a0: 135deg;
+    property <angle> a1: 135deg + 270deg * shown;
+    init => { local = value; }
+    property <angle> centre: 270deg;
+    width: max(size, 48px);
+    height: (label != "" ? 14px : 0px) + size + (display != "" ? 14px : 0px);
+    if mapping || picked: Rectangle {
+        y: label != "" ? 12px : -2px;
+        x: (parent.width - size) / 2 - 3px;
+        width: size + 6px;
+        height: size + 4px;
+        border-radius: 3px;
+        background: picked ? Theme.accent.with-alpha(0.35) : Theme.accent.with-alpha(0.12);
+        border-width: 1px;
+        border-color: Theme.accent;
+    }
+    if label != "": Text {
+        y: 0;
+        height: 14px;
+        width: parent.width;
+        text: label;
+        color: Theme.dim;
+        font-size: 10px;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    Path {
+        x: (parent.width - size) / 2;
+        y: label != "" ? 14px : 0px;
+        width: size;
+        height: size;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: Theme.line;
+        stroke-width: 3px;
+        commands: "M " + (18 + 14 * cos(135deg)) + " " + (18 + 14 * sin(135deg))
+            + " A 14 14 0 1 1 " + (18 + 14 * cos(45deg)) + " " + (18 + 14 * sin(45deg));
+    }
+    // The value arc, from the start (or the top for a bipolar knob).
+    property <angle> from: bipolar ? centre : a0;
+    property <angle> lo: a1 < from ? a1 : from;
+    property <angle> hi: a1 < from ? from : a1;
+    if hi - lo > 2deg: Path {
+        x: (parent.width - size) / 2;
+        y: label != "" ? 14px : 0px;
+        width: size;
+        height: size;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: tint;
+        stroke-width: 3px;
+        commands: "M " + (18 + 14 * cos(lo)) + " " + (18 + 14 * sin(lo))
+            + " A 14 14 0 " + (hi - lo > 180deg ? 1 : 0) + " 1 "
+            + (18 + 14 * cos(hi)) + " " + (18 + 14 * sin(hi));
+    }
+    // Pointer.
+    Path {
+        x: (parent.width - size) / 2;
+        y: label != "" ? 14px : 0px;
+        width: size;
+        height: size;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: Theme.text;
+        stroke-width: 2px;
+        commands: "M " + (18 + 5 * cos(a1)) + " " + (18 + 5 * sin(a1))
+            + " L " + (18 + 11 * cos(a1)) + " " + (18 + 11 * sin(a1));
+    }
+    function set(v: float) {
+        local = max(0, min(1, v));
+        changed(local);
+    }
+    if display != "": Text {
+        y: parent.height - 14px;
+        height: 14px;
+        width: parent.width;
+        text: display;
+        color: Theme.text;
+        font-size: 10px;
+        horizontal-alignment: center;
+    }
+    if badge > 0: Rectangle {
+        x: (parent.width + size) / 2 - 4px;
+        y: label != "" ? 12px : -2px;
+        width: 13px;
+        height: 11px;
+        border-radius: 2px;
+        background: Theme.accent;
+        Text { text: badge; color: Theme.bg; font-size: 8px; font-weight: 700; }
+    }
+    TouchArea {
+        mouse-cursor: root.mapping ? MouseCursor.pointer : MouseCursor.ns-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.start-value = root.shown;
+                if root.mapping {
+                    root.pressed();
+                }
+            }
+        }
+        moved => {
+            if !root.mapping {
+                root.set(root.start-value + (self.pressed-y - self.mouse-y) / 160px);
+            }
+        }
+        double-clicked => {
+            if root.bipolar && !root.mapping {
+                root.set(0.5);
+            }
+        }
+    }
+}
+
+// A vertical fader. 0..1 maps to -inf..+6 dB; 0 dB sits at 60/66.
+component Fader inherits Rectangle {
+    in property <float> value: 60 / 66;
+    in property <bool> free;
+    callback changed(float);
+    property <float> local;
+    property <float> shown: free ? local : value;
+    property <float> start-value;
+    init => { local = value; }
+    function set(v: float) {
+        local = max(0, min(1, v));
+        changed(local);
+    }
+    property <length> thumb: 12px;
+    width: 18px;
+    Rectangle {
+        x: (parent.width - 4px) / 2;
+        width: 4px;
+        border-radius: 2px;
+        background: Theme.well;
+    }
+    // 0 dB mark.
+    Rectangle {
+        x: 0;
+        y: (1 - 60 / 66) * (parent.height - thumb) + thumb / 2;
+        width: 3px;
+        height: 1px;
+        background: Theme.faint;
+    }
+    Rectangle {
+        y: (1 - shown) * (parent.height - thumb);
+        height: thumb;
+        border-radius: 2px;
+        background: ta.pressed ? Theme.text : Theme.button-light;
+        Rectangle { height: 1px; width: parent.width - 4px; background: Theme.on-text; }
+    }
+    ta := TouchArea {
+        mouse-cursor: ns-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.start-value = root.shown;
+            }
+        }
+        moved => {
+            root.set(root.start-value + (self.pressed-y - self.mouse-y) / (root.height - root.thumb));
+        }
+        double-clicked => {
+            root.set(60 / 66);
+        }
+    }
+}
+
+component Meter inherits Rectangle {
+    in property <float> level;
+    width: 4px;
+    background: Theme.well;
+    clip: true;
+    Rectangle {
+        background: @linear-gradient(0deg, Theme.meter-low 0%, Theme.playing 65%, Theme.queued 88%, Theme.danger 100%);
+    }
+    Rectangle {
+        y: 0;
+        height: parent.height * (1 - max(0, min(1, level)));
+        background: Theme.well;
+    }
+}
+
+component SmallButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    in property <color> on-color: Theme.accent;
+    callback clicked;
+    width: 22px;
+    height: 18px;
+    border-radius: 2px;
+    background: on ? on-color : (ta.has-hover ? Theme.slot-hover : Theme.slot);
+    Text {
+        text: label;
+        color: on ? Theme.on-text : Theme.text;
+        font-size: 10px;
+        font-weight: 600;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// The File menu: Open…, Save, Save As…, New Mixed Set, Export Audio… and
+// Export DAWproject….
+component FileMenu inherits Pill {
+    // "⌘" on macOS, "Ctrl+" elsewhere.
+    in property <string> mod-key;
+    callback action(int);
+    label: "File";
+    clicked => { popup.show(); }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: 190px;
+        Rectangle {
+            background: Theme.panel-2;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 3px;
+                for item[i] in [
+                    { name: "Open…", keys: root.mod-key + "O" },
+                    { name: "Save", keys: root.mod-key + "S" },
+                    { name: "Save As…", keys: "⇧" + root.mod-key + "S" },
+                    { name: "New Mixed Set", keys: "" },
+                    { name: "Export Audio…", keys: "" },
+                    { name: "Export DAWproject…", keys: "" },
+                ]: Rectangle {
+                    height: 24px;
+                    background: ia.has-hover ? Theme.select : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        Text {
+                            text: item.name;
+                            color: Theme.text;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: item.keys;
+                            color: Theme.dim;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    // New Mixed Set is the app's action 4 (3 opens),
+                    // Export Audio… its 6, Export DAWproject… its 9.
+                    ia := TouchArea { clicked => { root.action(i == 3 ? 4 : i == 4 ? 6 : i == 5 ? 9 : i); } }
+                }
+            }
+        }
+    }
+}
+
+// Studio skins (add-studio-skins): skins with app = "studio" in openDJ's
+// Skins folder. skin.rs fills it.
+export global StudioSkins {
+    // "Built-in", then each skin (and scheme).
+    in property <[string]> choices;
+    in property <int> chosen;
+    // Problems with the skins found, one a line ("" for none).
+    in property <string> problems;
+    callback picked(int);
+    callback show-folder();
+}
+
+// The Skin menu: the built-in look, each Studio skin, the Skins folder.
+component SkinMenu inherits Pill {
+    label: "Skin";
+    clicked => { popup.show(); }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: 230px;
+        Rectangle {
+            background: Theme.panel-2;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 3px;
+                for name[i] in StudioSkins.choices: Rectangle {
+                    height: 24px;
+                    background: ia.has-hover ? Theme.select : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        Text {
+                            text: i == StudioSkins.chosen ? "✓" : "";
+                            color: Theme.accent;
+                            font-size: 11px;
+                            width: 14px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: name;
+                            color: Theme.text;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                    ia := TouchArea { clicked => { StudioSkins.picked(i); } }
+                }
+                Rectangle { height: 1px; background: Theme.line; }
+                Rectangle {
+                    height: 24px;
+                    background: fa.has-hover ? Theme.select : transparent;
+                    Text {
+                        x: 30px;
+                        text: "Show Skins Folder";
+                        color: Theme.text;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    fa := TouchArea { clicked => { StudioSkins.show-folder(); } }
+                }
+                if StudioSkins.problems != "": Text {
+                    text: StudioSkins.problems;
+                    color: Theme.queued;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// Asked before Open… when the set has changes that aren't saved.
+component UnsavedQuestion inherits Rectangle {
+    in property <string> name;
+    callback answer(int); // 0 save first, 1 don't save, 2 cancel
+    background: Theme.shade;
+    TouchArea { }
+    Rectangle {
+        width: 380px;
+        height: 130px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 4px;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 14px;
+            Text {
+                text: "Save the changes to " + root.name + " first?";
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "Opening another set closes this one.";
+                color: Theme.dim;
+                font-size: 12px;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Pill { label: "Cancel"; clicked => { root.answer(2); } }
+                Pill { label: "Don't Save"; clicked => { root.answer(1); } }
+                Pill { label: "Save"; on: true; clicked => { root.answer(0); } }
+            }
+        }
+    }
+}
+
+
+component IoLabel inherits Text {
+    color: Theme.dim;
+    font-size: 9px;
+    height: 11px;
+}
+
+// A track's I/O section, as Live's: where it listens, when it monitors and
+// where its sound (and, for a MIDI track, its notes) go.
+component IoSection inherits Rectangle {
+    in property <TrackData> t;
+    in property <[string]> in-channels;
+    in property <[string]> out-channels;
+    in property <[string]> midi-froms;
+    in property <[string]> midi-tos;
+    // Which picker (see AppWindow.io-pick) and the option picked.
+    callback picked(int, int);
+    callback monitor(int);
+    VerticalLayout {
+        padding: 4px;
+        spacing: 2px;
+        IoLabel { text: t.audio ? "Audio From" : "MIDI From"; }
+        if t.audio: Picker {
+            text: t.audio-from;
+            options: ["Ext. In", "No Input"];
+            picked(i) => { root.picked(0, i); }
+        }
+        if t.audio: Picker {
+            text: t.in-channel == "" ? "—" : t.in-channel;
+            options: root.in-channels;
+            picked(i) => { root.picked(1, i); }
+        }
+        if !t.audio: Picker {
+            text: t.midi-from;
+            options: root.midi-froms;
+            picked(i) => { root.picked(4, i); }
+        }
+        if !t.audio: Picker {
+            text: t.midi-channel;
+            options: ["All Channels", "Ch. 1", "Ch. 2", "Ch. 3", "Ch. 4", "Ch. 5", "Ch. 6", "Ch. 7", "Ch. 8",
+                "Ch. 9", "Ch. 10", "Ch. 11", "Ch. 12", "Ch. 13", "Ch. 14", "Ch. 15", "Ch. 16"];
+            picked(i) => { root.picked(5, i); }
+        }
+        if t.external: IoLabel { text: "Audio From"; }
+        if t.external: Picker {
+            text: t.in-channel == "" ? "—" : t.in-channel;
+            options: root.in-channels;
+            picked(i) => { root.picked(1, i); }
+        }
+        IoLabel { text: "Monitor"; }
+        HorizontalLayout {
+            spacing: 2px;
+            height: 18px;
+            for m[i] in ["In", "Auto", "Off"]: Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 2px;
+                background: t.monitor == i ? (i == 2 ? Theme.select : Theme.queued) : (ma.has-hover ? Theme.slot-hover : Theme.slot);
+                Text {
+                    text: m;
+                    color: t.monitor == i && i != 2 ? Theme.on-text : Theme.text;
+                    font-size: 10px;
+                    font-weight: 600;
+                }
+                ma := TouchArea { clicked => { root.monitor(i); } }
+            }
+        }
+        IoLabel { text: "Audio To"; }
+        HorizontalLayout {
+            spacing: 2px;
+            Picker {
+                text: t.audio-to;
+                options: ["Main", "Ext. Out", "Sends Only"];
+                picked(i) => { root.picked(2, i); }
+            }
+            if t.out-channel != "": Picker {
+                width: 42px;
+                text: t.out-channel;
+                options: root.out-channels;
+                picked(i) => { root.picked(3, i); }
+            }
+        }
+        if !t.audio: IoLabel { text: "MIDI To"; }
+        if !t.audio: HorizontalLayout {
+            spacing: 2px;
+            Picker {
+                text: t.midi-to;
+                options: root.midi-tos;
+                picked(i) => { root.picked(6, i); }
+            }
+            if t.midi-to-channel != "": Picker {
+                width: 42px;
+                text: t.midi-to-channel;
+                options: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
+                picked(i) => { root.picked(7, i); }
+            }
+        }
+    }
+}
+
+// The mixer strip, the same as openDJ's Session (crates/app/ui/session.slint): built to be played
+// by touch, so every control is a finger wide. Top to bottom: the cue
+// (headphones), arm, solo and mute, the input, sends A and B, the pan,
+// the fader's and the peak's dB, and Live's narrow stereo meter beside a
+// level bar twice its width that is the fader, with the dB scale.
+// Rows a strip doesn't have stay blank, so every meter starts level.
+// When the panel runs short, the input folds away first, then the sends.
+
+// The height of a strip's rows.
+global Strips {
+    out property <length> cue: 26px;
+    out property <length> buttons: 28px;
+    out property <length> row: 24px;
+    out property <length> io: 26px;
+    out property <length> gap: 3px;
+    out property <length> pad: 4px;
+    // The input shows from this strip height on, the sends from this.
+    out property <length> io-from: 300px;
+    out property <length> sends-from: 250px;
+    out property <color> cue-on: Theme.queued;
+    out property <color> mute-on: Theme.accent;
+    out property <color> clip: Theme.danger;
+}
+
+// A touch button that fills its row's share.
+component StripButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <color> on-color: Theme.accent;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> tip;
+    callback clicked;
+    border-radius: 3px;
+    background: !enabled ? Theme.slot.darker(0.25) : on ? on-color : (ta.has-hover ? Theme.slot-hover : Theme.slot);
+    if !has-icon: Text {
+        text: label;
+        color: !enabled ? Theme.faint : on ? Theme.on-text : Theme.text;
+        font-size: 12px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if has-icon: Image {
+        width: 16px;
+        height: 16px;
+        source: root.icon;
+        colorize: on ? Theme.on-text : Theme.dim;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A send: a bar as wide as the strip, filled to the amount. Dragged
+// sideways from where it is (a touch never jumps it), double-tapped back
+// to none.
+component SendBar inherits Rectangle {
+    in property <string> label;
+    in property <float> value;
+    in property <color> tint;
+    callback changed(float);
+    property <float> start-value;
+    height: Strips.row;
+    border-radius: 3px;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        background: root.tint.with-alpha(0.55);
+    }
+    Text {
+        x: 6px;
+        text: root.label;
+        color: Theme.text;
+        font-size: 11px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    Text {
+        x: parent.width - self.width - 6px;
+        text: round(root.value * 100) + "%";
+        color: Theme.dim;
+        font-size: 10px;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        mouse-cursor: ew-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.start-value = root.value;
+            }
+        }
+        moved => {
+            root.changed(clamp(root.start-value + (self.mouse-x - self.pressed-x) / root.width, 0, 1));
+        }
+        double-clicked => { root.changed(0); }
+    }
+}
+
+// The pan, as Bitwig's: a bar with the centre marked and a mark in the
+// track's colour where it sits. Dragged sideways, double-tapped to the
+// centre.
+component PanBar inherits Rectangle {
+    in property <float> value: 0.5;
+    in property <string> text: "C";
+    in property <color> tint;
+    callback changed(float);
+    property <float> start-value;
+    height: Strips.row;
+    border-radius: 3px;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.line;
+    Rectangle {
+        x: (parent.width - 1px) / 2;
+        y: 3px;
+        width: 1px;
+        height: parent.height - 6px;
+        background: Theme.faint;
+    }
+    Rectangle {
+        x: clamp(root.value, 0, 1) * (parent.width - 8px) + 2px;
+        y: 3px;
+        width: 4px;
+        height: parent.height - 6px;
+        border-radius: 1px;
+        background: root.tint;
+    }
+    Text {
+        x: parent.width - self.width - 5px;
+        text: root.text;
+        color: Theme.dim;
+        font-size: 9px;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        mouse-cursor: ew-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.start-value = root.value;
+            }
+        }
+        moved => {
+            root.changed(clamp(root.start-value + (self.mouse-x - self.pressed-x) / root.width, 0, 1));
+        }
+        double-clicked => { root.changed(0.5); }
+    }
+}
+
+// One side of the stereo meter, 0..1 over -60..+6 dB.
+component MeterBar inherits Rectangle {
+    in property <float> level;
+    background: Theme.well.brighter(0.4);
+    clip: true;
+    Rectangle {
+        y: parent.height * (1 - clamp(root.level, 0, 1));
+        height: parent.height * clamp(root.level, 0, 1);
+        clip: true;
+        Rectangle {
+            y: -parent.y;
+            height: root.height;
+            background: @linear-gradient(0deg, Theme.meter-low 0%, Theme.playing 65%, Theme.queued 88%, Theme.danger 100%);
+        }
+    }
+}
+
+// Live's meter, the level bar (the fader) twice its width, and the dB
+// scale. The fader runs -inf..+6 dB with 0 dB at 60/66, as the meter's
+// scale does, so the bar's top reads on the same scale. Dragged up and
+// down from where it is, double-tapped to 0 dB.
+component LevelMeter inherits Rectangle {
+    in property <float> left;
+    in property <float> right;
+    in property <float> volume: 60 / 66;
+    in property <color> tint;
+    callback changed(float);
+    property <float> start-value;
+    property <length> well: 16px;
+    property <length> bar: 2 * well;
+    property <length> scale: 18px;
+    property <length> x0: (self.width - well - bar - scale - 6px) / 2;
+    // A dB value's height on the scale.
+    pure function at(db: float) -> length {
+        self.height * (6 - db) / 66
+    }
+    Rectangle {
+        x: root.x0;
+        width: root.well;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.well;
+        MeterBar { x: 2px; y: 2px; width: (parent.width - 6px) / 2; height: parent.height - 4px; level: root.left; }
+        MeterBar { x: parent.width / 2 + 1px; y: 2px; width: (parent.width - 6px) / 2; height: parent.height - 4px; level: root.right; }
+    }
+    Rectangle {
+        x: root.x0 + root.well + 3px;
+        width: root.bar;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.well;
+        clip: true;
+        Rectangle {
+            y: parent.height * (1 - clamp(root.volume, 0, 1));
+            height: parent.height - self.y;
+            background: root.tint.mix(Theme.well, 0.45);
+            Rectangle { y: 0; height: 2px; background: root.tint; }
+        }
+        bar-ta := TouchArea {
+            mouse-cursor: ns-resize;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    root.start-value = root.volume;
+                }
+            }
+            moved => {
+                root.changed(clamp(root.start-value + (self.pressed-y - self.mouse-y) / root.height, 0, 1));
+            }
+            double-clicked => { root.changed(60 / 66); }
+        }
+    }
+    // The scale, a dashed line with the dB marks.
+    Rectangle {
+        x: root.x0 + root.well + root.bar + 6px;
+        width: 1px;
+        background: Theme.faint.with-alpha(0.6);
+    }
+    for db in [0, 12, 24, 36, 48, 60]: Text {
+        x: root.x0 + root.well + root.bar + 8px;
+        y: clamp(root.at(-db) - 6px, 0, root.height - 12px);
+        height: 12px;
+        text: db;
+        color: Theme.dim;
+        font-size: 9px;
+        vertical-alignment: center;
+    }
+}
+
+// A fader position (0..1, 0 dB at 60/66) as dB text.
+global StripText {
+    public pure function fader-db(v: float) -> string {
+        v <= 0.001 ? "-inf" : (round((6 - (1 - v) * 66) * 10) / 10)
+    }
+    // A peak in dB as text: "-inf" for none.
+    public pure function peak-db(db: float) -> string {
+        db < -120 ? "-inf" : (round(db * 10) / 10)
+    }
+}
+
+
+// A mixer strip: cue, arm, solo and mute, sends, pan, the dB readouts and
+// the meter with its level bar. Values come from the model; `free` strips
+// (returns, not connected yet) keep their own.
+component Strip inherits Rectangle {
+    in property <color> tint;
+    in property <float> level;
+    in property <float> level-r: level;
+    in property <float> peak: -200;
+    in property <bool> sends: true;
+    in property <bool> arm: true;
+    in property <bool> solo-button: arm;
+    in property <bool> has-cue: true;
+    in property <bool> free;
+    in property <float> volume: 60 / 66;
+    in property <float> pan: 0.5;
+    in property <string> pan-text: "C";
+    in property <float> send-a;
+    in property <float> send-b;
+    in property <bool> armed;
+    in property <bool> active: true;
+    in property <bool> solo;
+    in property <bool> cue;
+    // Which control (0 volume, 1 pan, 2 send A, 3 send B) and its value.
+    callback changed(int, float);
+    callback arm-toggled();
+    callback active-toggled();
+    callback solo-toggled();
+    callback cue-toggled();
+    callback peak-reset();
+    property <float> fader: free ? local-volume : volume;
+    property <float> local-volume: 60 / 66;
+    property <float> local-pan: 0.5;
+    // Returns aren't connected yet: their buttons keep their own state.
+    property <bool> local-active: true;
+    property <bool> is-active: free ? local-active : active;
+    property <bool> show-sends: sends && root.height >= Strips.sends-from;
+    background: tint.with-alpha(0.10);
+    VerticalLayout {
+        padding: Strips.pad;
+        spacing: Strips.gap;
+        if !root.has-cue: Rectangle { height: Strips.cue; }
+        if root.has-cue: StripButton {
+            height: Strips.cue;
+            has-icon: true;
+            icon: @image-url("../../app/ui/icons/headphones.svg");
+            on: root.cue;
+            on-color: Strips.cue-on;
+            clicked => { root.cue-toggled(); }
+        }
+        HorizontalLayout {
+            height: Strips.buttons;
+            spacing: 2px;
+            if root.arm: StripButton {
+                label: "●";
+                on: root.armed;
+                on-color: Theme.arm;
+                clicked => { root.arm-toggled(); }
+            }
+            if root.solo-button: StripButton {
+                label: "S";
+                on: root.solo;
+                on-color: Theme.solo;
+                clicked => { root.solo-toggled(); }
+            }
+            StripButton {
+                label: "M";
+                on: !root.is-active;
+                on-color: Strips.mute-on;
+                clicked => {
+                    if root.free { root.local-active = !root.local-active; } else { root.active-toggled(); }
+                }
+            }
+        }
+        if root.show-sends: SendBar {
+            label: "A";
+            value: root.send-a;
+            tint: Theme.return-a;
+            changed(v) => { root.changed(2, v); }
+        }
+        if root.show-sends: SendBar {
+            label: "B";
+            value: root.send-b;
+            tint: Theme.return-b;
+            changed(v) => { root.changed(3, v); }
+        }
+        if !root.sends && root.height >= Strips.sends-from: Rectangle { height: 2 * Strips.row + Strips.gap; }
+        PanBar {
+            value: root.free ? root.local-pan : root.pan;
+            text: root.free ? "" : root.pan-text;
+            tint: root.tint;
+            changed(v) => {
+                root.local-pan = v;
+                root.changed(1, v);
+            }
+        }
+        Rectangle {
+            height: 14px;
+            Text {
+                x: 2px;
+                text: StripText.fader-db(root.fader);
+                color: Theme.dim;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+            Text {
+                x: parent.width - self.width - 2px;
+                text: StripText.peak-db(root.peak);
+                color: root.peak >= 0 ? Strips.clip : root.peak > -1 ? Theme.effect : Theme.dim;
+                font-size: 10px;
+                font-weight: root.peak > -1 ? 700 : 400;
+                vertical-alignment: center;
+                TouchArea { clicked => { root.peak-reset(); } }
+            }
+        }
+        LevelMeter {
+            vertical-stretch: 1;
+            min-height: 40px;
+            left: root.level;
+            right: root.level-r;
+            volume: root.fader;
+            tint: root.tint;
+            changed(v) => {
+                root.local-volume = v;
+                root.changed(0, v);
+            }
+        }
+        Rectangle {
+            height: 3px;
+            border-radius: 1px;
+            background: root.tint;
+        }
+    }
+}
+
+// A filled play triangle.
+component PlayMark inherits Path {
+    width: 9px;
+    height: 10px;
+    viewbox-width: 9;
+    viewbox-height: 10;
+    commands: "M 0 0 L 9 5 L 0 10 Z";
+}
+
+// One clip slot, drawn like Live: a launch cell on the left with a
+// solid triangle (green while the clip plays), the clip in its track
+// colour, and a solid stop square in an empty slot.
+component ClipSlot inherits Rectangle {
+    in property <SlotData> data;
+    in property <bool> blink;
+    in property <float> progress: -1;
+    in property <bool> selected;
+    // Notes played go into it.
+    in property <bool> recording;
+    callback launch;
+    // Double-click: the clip's notes (an empty slot gets a new clip).
+    callback open;
+    property <bool> playing: data.state == SlotState.playing;
+    property <bool> queued: data.state == SlotState.queued;
+    property <bool> empty: data.state == SlotState.empty;
+    background: recording ? Theme.recording
+        : empty ? (ta.has-hover ? Theme.slot-hover : Theme.slot)
+        : (ta.has-hover ? data.color.brighter(0.12) : data.color);
+    clip: true;
+    if recording: Text {
+        x: 6px;
+        text: "●";
+        color: Theme.on-text;
+        font-size: 10px;
+    }
+    if empty && !recording: Rectangle {
+        x: 7px;
+        width: 9px;
+        height: 9px;
+        background: ta.has-hover ? Theme.faint.brighter(0.3) : Theme.faint;
+    }
+    if !empty && !recording: Rectangle {
+        x: 0;
+        width: 24px;
+        background: playing ? Theme.on-text : Theme.on-text.with-alpha(0.22);
+        PlayMark {
+            fill: playing ? Theme.playing
+                : queued ? (blink ? Theme.queued : Theme.queued.with-alpha(0.35))
+                : Theme.on-text.with-alpha(0.7);
+        }
+    }
+    if !empty && !recording: Text {
+        x: 30px;
+        width: parent.width - 34px;
+        text: data.name;
+        color: Theme.on-text;
+        font-size: 11px;
+        font-weight: playing ? 700 : 500;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if playing && progress >= 0: Rectangle {
+        x: 24px;
+        y: parent.height - 2px;
+        height: 2px;
+        width: (parent.width - 24px) * clamp(progress, 0, 1);
+        background: Theme.veil-strong;
+    }
+    if queued || selected: Rectangle {
+        border-width: 1px;
+        border-color: queued ? (blink ? Theme.queued : Theme.queued.with-alpha(0.25)) : Theme.text;
+    }
+    ta := TouchArea {
+        clicked => { root.launch(); }
+        double-clicked => { root.open(); }
+    }
+}
+
+// An outlined square, coloured by what a browser item is.
+component KindIcon inherits Rectangle {
+    in property <int> kind;
+    width: 10px;
+    height: 10px;
+    border-width: 1.5px;
+    border-radius: kind == 3 ? 1px : 2px;
+    border-color: kind == 0 || kind == 5 ? Theme.accent : (kind == 1 ? Theme.effect : (kind == 2 ? Theme.midi-fx : (kind == 4 ? Theme.playing : Theme.dim)));
+    if kind != 3: Rectangle {
+        width: 4px;
+        height: 4px;
+        background: parent.border-color;
+    }
+}
+
+// --------------------------------------------------------------- browser
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <color> dot: transparent;
+    in property <bool> indent;
+    callback clicked;
+    height: 21px;
+    background: selected ? Theme.select : (ta.has-hover ? Theme.slot : transparent);
+    border-radius: 2px;
+    HorizontalLayout {
+        padding-left: indent ? 18px : 8px;
+        spacing: 6px;
+        if dot != transparent: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 7px; height: 7px; border-radius: 1px; background: dot; }
+        }
+        Text {
+            text: label;
+            color: selected ? Theme.text : Theme.nav-text;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component NavHeading inherits Text {
+    color: Theme.faint;
+    font-size: 11px;
+    font-weight: 600;
+    height: 24px;
+    vertical-alignment: bottom;
+}
+
+
+component Browser inherits Rectangle {
+    in-out property <int> category: 3;
+    in-out property <int> picked: -1;
+    // The studio's devices, from the app: instruments, audio effects, MIDI
+    // effects, and the All list.
+    in property <[BrowserItem]> instruments;
+    in property <[BrowserItem]> effects;
+    in property <[BrowserItem]> midi-effects;
+    in property <[BrowserItem]> all;
+    // Audio files, played on a Simpler when dropped on a track.
+    in property <[BrowserItem]> samples;
+    // What the search box finds, across the lists; shown while it has text.
+    in property <[BrowserItem]> found;
+    callback search(string);
+    property <[string]> categories: [
+        "Favorites", "Effects", "Instruments",
+        "All", "Sounds", "Drums", "Instruments", "Audio Effects", "MIDI Effects", "Plug-ins", "Clips", "Samples",
+        "User Library", "Current Project",
+    ];
+    property <[BrowserItem]> kits: [
+        { name: "Analog", kind: 0, detail: "kit" },
+        { name: "Synthetic", kind: 0, detail: "kit" },
+        { name: "Boom", kind: 0, detail: "kit" },
+        { name: "Punch", kind: 0, detail: "kit" },
+        { name: "Tin", kind: 0, detail: "kit" },
+        { name: "Dub", kind: 0, detail: "kit" },
+    ];
+    property <[BrowserItem]> sounds: [
+        { name: "Bass · Mono saw", kind: 0, detail: "preset" },
+        { name: "Pad · Warm chords", kind: 0, detail: "preset" },
+        { name: "Lead · Pluck", kind: 0, detail: "preset" },
+    ];
+    // The plug-ins openDJ's scan found (Settings › Plugins there).
+    in property <[BrowserItem]> plugins;
+    property <[BrowserItem]> clips: [
+        { name: "Demo set", kind: 3 },
+        { name: "Four on the floor", kind: 4, detail: "1 bar" },
+        { name: "Broken beat", kind: 4, detail: "2 bars" },
+        { name: "Am bassline", kind: 4, detail: "2 bars" },
+        { name: "Am chords", kind: 4, detail: "4 bars" },
+    ];
+    property <[BrowserItem]> empty: [];
+    property <[BrowserItem]> items:
+        search.text != "" ? found
+        : category == 1 || category == 7 ? effects
+        : category == 2 || category == 6 ? instruments
+        : category == 4 ? sounds
+        : category == 5 ? kits
+        : category == 8 ? midi-effects
+        : category == 9 ? plugins
+        : category == 10 ? clips
+        : category == 3 ? all
+        : category == 11 ? samples
+        : empty;
+    background: Theme.panel;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 8px;
+        // Search.
+        search := SearchBox {
+            edited(t) => {
+                root.picked = -1;
+                root.search(t);
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            vertical-stretch: 1;
+            // Categories.
+            VerticalLayout {
+                width: 118px;
+                spacing: 0px;
+                NavHeading { text: "Collections"; }
+                NavItem { label: categories[0]; dot: Theme.danger; selected: category == 0; clicked => { category = 0; } }
+                NavItem { label: categories[1]; dot: Theme.effect; selected: category == 1; clicked => { category = 1; } }
+                NavItem { label: categories[2]; dot: Theme.accent; selected: category == 2; clicked => { category = 2; } }
+                NavHeading { text: "Library"; }
+                for i in 9: NavItem {
+                    label: categories[3 + i];
+                    selected: category == 3 + i;
+                    clicked => { category = 3 + i; }
+                }
+                NavHeading { text: "Places"; }
+                NavItem { label: categories[12]; selected: category == 12; clicked => { category = 12; } }
+                NavItem { label: categories[13]; selected: category == 13; clicked => { category = 13; } }
+                NavItem { label: "+ Add folder"; clicked => { } }
+                Rectangle { vertical-stretch: 1; }
+            }
+            Rectangle { width: 1px; background: Theme.line; }
+            // Items.
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Rectangle {
+                    height: 22px;
+                    Text {
+                        x: 4px;
+                        text: "Name";
+                        color: Theme.dim;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.line; }
+                Flickable {
+                    vertical-stretch: 1;
+                    // A press starts a drag, not a scroll.
+                    mouse-drag-pan-enabled: false;
+                    content-height: max(self.height, items.length * 22px);
+                    for item[i] in items: Rectangle {
+                        y: i * 22px;
+                        height: 22px;
+                        width: parent.width;
+                        background: picked == i ? Theme.select : (row.has-hover ? Theme.slot : transparent);
+                        border-radius: 2px;
+                        HorizontalLayout {
+                            padding-left: item.kind == 3 ? 4px : 14px;
+                            padding-right: 6px;
+                            spacing: 6px;
+                            if item.kind == 3: Text { text: "›"; color: Theme.dim; font-size: 12px; vertical-alignment: center; width: 8px; }
+                            VerticalLayout { alignment: center; KindIcon { kind: item.kind; } }
+                            Text {
+                                text: item.name;
+                                color: Theme.text;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if item.detail != "": Text {
+                                text: item.detail;
+                                color: Theme.faint;
+                                font-size: 10px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        row := DragSource {
+                            enabled-drag: item.id > 0;
+                            clicked => { picked = i; }
+                            begin => { Drag.start-from-browser(item.name, item.kind, item.id); }
+                        }
+                    }
+                }
+                if items.length == 0: Text {
+                    text: search.text != "" ? "Nothing matches"
+                        : category == 11 ? "No samples in the set's folder or Music/openDJ/Samples"
+                        : category == 9 ? "No plug-ins yet: scan them in openDJ's Settings › Plugins"
+                        : "Nothing here yet";
+                    color: Theme.faint;
+                    font-size: 11px;
+                    vertical-alignment: top;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+        Text {
+            text: "Select a sample or MIDI file to preview";
+            color: Theme.faint;
+            font-size: 11px;
+            height: 18px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- devices
+
+// A device's frame: a title bar with an on switch, and its controls.
+component Device inherits Rectangle {
+    in property <string> title;
+    in property <color> tint: Theme.accent;
+    in property <bool> selected;
+    in-out property <bool> on: true;
+    // The on/off square was clicked; `on` already changed.
+    callback toggled(bool);
+    // The title was clicked.
+    callback opened();
+    border-radius: 3px;
+    background: Theme.panel-2;
+    border-width: 1px;
+    border-color: selected ? tint : Theme.line;
+    // Dragged by its title bar, when it is in a track's chain.
+    in property <int> track: -1;
+    in property <int> index: -1;
+    in property <int> kind: 1;
+    // Its place in the chain before it (as a drop target) and after it.
+    in property <int> place-before: -1;
+    in property <int> place-after: -1;
+    // Inside a rack: the rack's place and the chain (`index` and the
+    // places count along the chain).
+    in property <int> rack: -1;
+    in property <int> chain: -1;
+    // A rack's Map button, and whether map mode is on.
+    in property <bool> can-map;
+    in property <bool> mapping;
+    callback map-clicked();
+    callback removed();
+    property <bool> over: Drag.active && self.place-before >= 0
+        && Drag.x >= self.absolute-position.x - 3px && Drag.x < self.absolute-position.x + self.width + 3px
+        && Drag.y >= self.absolute-position.y && Drag.y < self.absolute-position.y + self.height;
+    property <bool> left-half: Drag.x < self.absolute-position.x + self.width / 2;
+    property <int> drop-place: !over ? -1 : left-half ? place-before : place-after;
+    property <int> id: (chain >= 0 ? 6000 : 2000) + index;
+    changed drop-place => {
+        if self.chain >= 0 {
+            Drag.target-in(self.id, self.drop-place >= 0, self.track, self.rack, self.chain, self.drop-place);
+        } else {
+            Drag.target(self.id, self.drop-place >= 0, self.track, self.drop-place);
+        }
+    }
+    // Where it would land: a line on that side.
+    if over && Drag.owner == root.id: Rectangle {
+        x: root.left-half ? -4px : root.width + 1px;
+        width: 3px;
+        height: root.height;
+        background: Theme.accent;
+    }
+    Rectangle {
+        y: 0;
+        height: 24px;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 7px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 2px;
+                    background: on ? tint : transparent;
+                    border-width: 1px;
+                    border-color: tint;
+                    TouchArea { clicked => { root.on = !root.on; root.toggled(root.on); } }
+                }
+            }
+            Text {
+                text: title;
+                color: on ? Theme.text : Theme.dim;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+                DragSource {
+                    enabled-drag: root.track >= 0 && root.index >= 0;
+                    clicked => { root.opened(); }
+                    begin => {
+                        if root.chain >= 0 {
+                            Drag.start-from-rack(root.title, root.kind, root.track, root.rack, root.chain, root.index);
+                        } else {
+                            Drag.start-from-chain(root.title, root.kind, root.track, root.index);
+                        }
+                    }
+                }
+            }
+            if root.can-map: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 34px;
+                    height: 15px;
+                    border-radius: 2px;
+                    background: root.mapping ? Theme.accent : map-area.has-hover ? Theme.line : Theme.bg;
+                    Text { text: "Map"; color: root.mapping ? Theme.bg : Theme.text; font-size: 10px; font-weight: root.mapping ? 700 : 400; }
+                    map-area := TouchArea { clicked => { root.map-clicked(); } }
+                }
+            }
+            if root.index >= 0: Text {
+                text: "×";
+                color: remove-area.has-hover ? Theme.text : Theme.faint;
+                font-size: 13px;
+                vertical-alignment: center;
+                remove-area := TouchArea { clicked => { root.removed(); } }
+            }
+        }
+    }
+    Rectangle {
+        y: 24px;
+        height: parent.height - 24px;
+        opacity: on ? 1 : 0.45;
+        @children
+    }
+}
+
+
+// A built-in device's on/off switch, or a list that steps on a click.
+component SwitchPill inherits Rectangle {
+    in property <KnobData> k;
+    in property <color> tint;
+    callback clicked();
+    height: 20px;
+    border-radius: 3px;
+    background: k.toggle && k.on ? tint : Theme.bg;
+    border-width: 1px;
+    border-color: k.toggle && k.on ? tint : Theme.line;
+    Text {
+        x: 6px;
+        width: parent.width - 12px;
+        text: k.toggle ? k.name : k.text + " ▸";
+        color: k.toggle && k.on ? Theme.bg : Theme.text;
+        font-size: 10px;
+        font-weight: k.toggle && k.on ? 700 : 400;
+        horizontal-alignment: k.toggle ? center : left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A device's frequency response on a log scale, 10 Hz to 22 kHz.
+component Graph inherits Rectangle {
+    in property <string> curve;
+    in property <float> zero;
+    in property <color> tint;
+    border-radius: 2px;
+    background: Theme.bg;
+    clip: true;
+    // 100 Hz, 1 kHz and 10 kHz.
+    for f in [0.299, 0.598, 0.898]: Rectangle {
+        x: parent.width * f;
+        width: 1px;
+        background: Theme.line;
+    }
+    Rectangle {
+        y: parent.height * zero / 100;
+        height: 1px;
+        background: Theme.line;
+    }
+    Text { x: parent.width * 0.299 + 3px; y: parent.height - 13px; text: "100"; color: Theme.faint; font-size: 9px; }
+    Text { x: parent.width * 0.598 + 3px; y: parent.height - 13px; text: "1k"; color: Theme.faint; font-size: 9px; }
+    Text { x: parent.width * 0.898 + 3px; y: parent.height - 13px; text: "10k"; color: Theme.faint; font-size: 9px; }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 300;
+        viewbox-height: 100;
+        commands: curve;
+        stroke: tint;
+        stroke-width: 1.5px;
+    }
+    @children
+}
+
+// One of the studio's own devices: its switches, knobs and graph.
+// Map mode on a rack: the settings the picked macro turns, each with the
+// setting at the macro's bottom (Min) and top (Max).
+component MacroRanges inherits VerticalLayout {
+    in property <DeviceData> d;
+    in property <color> tint;
+    callback param(int, float);
+    width: 210px;
+    padding: 6px;
+    spacing: 2px;
+    Text {
+        text: d.ranges.length == 0 ? "Click knobs in the open chain to map them" : "Mapped";
+        color: Theme.dim;
+        font-size: 10px;
+        wrap: word-wrap;
+    }
+    for r in d.ranges: HorizontalLayout {
+        height: 50px;
+        spacing: 2px;
+        Text {
+            text: r.name;
+            color: Theme.text;
+            font-size: 10px;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Knob {
+            width: 46px;
+            size: 22px;
+            label: r.low.name;
+            display: r.low.text;
+            value: r.low.value;
+            tint: root.tint;
+            changed(v) => { root.param(r.low.index, v); }
+        }
+        Knob {
+            width: 46px;
+            size: 22px;
+            label: r.high.name;
+            display: r.high.text;
+            value: r.high.value;
+            tint: root.tint;
+            changed(v) => { root.param(r.high.index, v); }
+        }
+    }
+}
+
+component KnobPanel inherits HorizontalLayout {
+    in property <DeviceData> d;
+    in property <color> tint;
+    // Map mode, and the knob picked (the macro being mapped), -1 for none.
+    in property <bool> mapping;
+    in property <int> picked: -1;
+    callback param(int, float);
+    callback click(int);
+    callback pressed(int);
+    padding: 8px;
+    spacing: 8px;
+    if d.switches.length > 0: VerticalLayout {
+        width: 88px;
+        spacing: 3px;
+        alignment: center;
+        for k in d.switches: SwitchPill {
+            k: k;
+            tint: root.tint;
+            clicked => { root.click(k.index); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: d.cols * 58px;
+            height: d.rows * 58px;
+            for k[i] in d.knobs: Knob {
+                x: mod(i, d.cols) * 58px;
+                y: floor(i / d.cols) * 58px;
+                width: 58px;
+                size: 28px;
+                label: k.name;
+                display: k.text;
+                value: k.value;
+                bipolar: k.bipolar;
+                tint: root.tint;
+                mapping: root.mapping;
+                badge: k.mapped;
+                picked: root.picked == k.index;
+                changed(v) => { root.param(k.index, v); }
+                pressed => { root.pressed(k.index); }
+            }
+        }
+    }
+    if d.curve != "": Graph {
+        width: 180px;
+        curve: d.curve;
+        zero: d.zero;
+        tint: root.tint;
+    }
+}
+
+// EQ Eight as Live lays it out: the selected band's knobs, the curve with a
+// dot per band to drag, the bands below it, and the output.
+component Eq8Panel inherits HorizontalLayout {
+    in property <DeviceData> d;
+    in property <color> tint;
+    in-out property <int> band: 0;
+    callback param(int, float);
+    callback click(int);
+    // A band's dot dragged: its Freq setting (as `param` numbers them).
+    callback drag(int, float, float);
+    padding: 6px;
+    spacing: 6px;
+    VerticalLayout {
+        width: 56px;
+        alignment: center;
+        for j in 3: Knob {
+            width: 56px;
+            size: 26px;
+            label: d.params[band * 5 + 2 + j].name;
+            display: d.params[band * 5 + 2 + j].text;
+            value: d.params[band * 5 + 2 + j].value;
+            bipolar: d.params[band * 5 + 2 + j].bipolar;
+            tint: root.tint;
+            changed(v) => { root.param(d.params[band * 5 + 2 + j].index, v); }
+        }
+    }
+    VerticalLayout {
+        spacing: 4px;
+        graph := Graph {
+            vertical-stretch: 1;
+            curve: d.curve;
+            zero: d.zero;
+            tint: root.tint;
+            for dot in d.dots: Rectangle {
+                property <float> sx;
+                property <float> sy;
+                visible: dot.on;
+                x: parent.width * dot.x - 7px;
+                y: parent.height * dot.y - 7px;
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                background: dot.band == root.band ? root.tint : Theme.bg;
+                border-width: 1.5px;
+                border-color: root.tint;
+                Text {
+                    text: dot.band + 1;
+                    color: dot.band == root.band ? Theme.bg : root.tint;
+                    font-size: 9px;
+                    font-weight: 700;
+                }
+                TouchArea {
+                    mouse-cursor: move;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down {
+                            root.band = dot.band;
+                            parent.sx = dot.x;
+                            parent.sy = dot.y;
+                        }
+                    }
+                    moved => {
+                        root.drag(d.params[dot.band * 5 + 2].index,
+                            parent.sx + (self.mouse-x - self.pressed-x) / graph.width,
+                            parent.sy + (self.mouse-y - self.pressed-y) / graph.height);
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 36px;
+            spacing: 3px;
+            for b in 8: VerticalLayout {
+                spacing: 2px;
+                Rectangle {
+                    height: 16px;
+                    border-radius: 2px;
+                    background: b == root.band ? Theme.select : Theme.bg;
+                    Text {
+                        text: d.params[b * 5 + 1].text;
+                        color: d.params[b * 5].on ? Theme.text : Theme.faint;
+                        font-size: 8px;
+                        overflow: elide;
+                    }
+                    TouchArea { clicked => { root.band = b; } }
+                }
+                HorizontalLayout {
+                    spacing: 3px;
+                    alignment: center;
+                    Rectangle {
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 2px;
+                        background: d.params[b * 5].on ? root.tint : transparent;
+                        border-width: 1px;
+                        border-color: root.tint;
+                        TouchArea { clicked => { root.click(d.params[b * 5].index); } }
+                    }
+                    Text {
+                        text: b + 1;
+                        color: b == root.band ? Theme.text : Theme.dim;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                        TouchArea { clicked => { root.band = b; } }
+                    }
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        width: 64px;
+        spacing: 4px;
+        alignment: center;
+        Text { text: "Shape"; color: Theme.dim; font-size: 10px; horizontal-alignment: center; }
+        SwitchPill {
+            k: d.params[band * 5 + 1];
+            tint: root.tint;
+            clicked => { root.click(d.params[band * 5 + 1].index); }
+        }
+        for j in 2: Knob {
+            width: 64px;
+            size: 26px;
+            label: d.params[40 + j].name;
+            display: d.params[40 + j].text;
+            value: d.params[40 + j].value;
+            bipolar: d.params[40 + j].bipolar;
+            tint: root.tint;
+            changed(v) => { root.param(d.params[40 + j].index, v); }
+        }
+    }
+}
+
+// A device in a track's chain: its panel, dragged by its title, dropped
+// on to place another before or after it.
+component DrumPad inherits Rectangle {
+    in property <string> label;
+    in property <int> pitch;
+    in property <color> tint;
+    callback note(int, float);
+    border-radius: 2px;
+    background: ta.pressed ? tint : tint.with-alpha(ta.has-hover ? 0.32 : 0.2);
+    Text { text: label; color: Theme.text; font-size: 10px; }
+    ta := TouchArea {
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.note(root.pitch, 0.9);
+            } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                root.note(root.pitch, 0);
+            }
+        }
+    }
+}
+
+// A rack's chains: name, zone, volume, and On / Solo. A click opens a
+// chain; a device dropped on the list starts a new one.
+component RackChains inherits VerticalLayout {
+    in property <DeviceData> d;
+    in property <color> tint;
+    in property <int> track-index;
+    in property <int> at;
+    callback param(int, float);
+    callback select(int);
+    callback remove(int);
+    width: 190px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    spacing: 2px;
+    for c[b] in d.chains: Rectangle {
+        height: 20px;
+        border-radius: 2px;
+        background: b == d.open-chain ? root.tint.with-alpha(0.3) : row-area.has-hover ? Theme.slot : Theme.bg;
+        row-area := TouchArea { clicked => { root.select(b); } }
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 3px;
+            spacing: 4px;
+            Text { text: c.name; color: c.on ? Theme.text : Theme.faint; font-size: 11px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            Text { text: c.zone; color: Theme.faint; font-size: 10px; vertical-alignment: center; }
+            Text { text: c.volume; color: Theme.dim; font-size: 10px; vertical-alignment: center; width: 44px; horizontal-alignment: right; }
+            Rectangle {
+                width: 16px;
+                height: 14px;
+                y: 3px;
+                border-radius: 2px;
+                background: c.on ? root.tint : Theme.slot;
+                Text { text: "●"; color: c.on ? Theme.bg : Theme.faint; font-size: 7px; }
+                TouchArea { clicked => { root.param(c.index + 2, c.on ? 0 : 1); } }
+            }
+            Rectangle {
+                width: 16px;
+                height: 14px;
+                y: 3px;
+                border-radius: 2px;
+                background: c.solo ? Theme.solo-bright : Theme.slot;
+                Text { text: "S"; color: c.solo ? Theme.bg : Theme.faint; font-size: 9px; }
+                TouchArea { clicked => { root.param(c.index + 3, c.solo ? 0 : 1); } }
+            }
+            Text {
+                text: "×";
+                width: 10px;
+                color: x-area.has-hover ? Theme.text : Theme.faint;
+                font-size: 12px;
+                vertical-alignment: center;
+                x-area := TouchArea { clicked => { root.remove(b); } }
+            }
+        }
+    }
+    // Where a device dropped makes a new chain.
+    new-chain := Rectangle {
+        vertical-stretch: 1;
+        min-height: 22px;
+        border-radius: 2px;
+        property <bool> over: Drag.active
+            && Drag.x >= self.absolute-position.x && Drag.x < self.absolute-position.x + self.width
+            && Drag.y >= self.absolute-position.y && Drag.y < self.absolute-position.y + self.height;
+        property <bool> hot: self.over && Drag.owner == 7000 + root.at;
+        changed over => { Drag.target-in(7000 + root.at, self.over, root.track-index, root.at, -2, -1); }
+        border-width: 1px;
+        border-color: self.hot ? Theme.accent : Drag.active ? Theme.line : transparent;
+        background: self.hot ? Theme.accent.with-alpha(0.08) : transparent;
+        Text {
+            text: d.chains.length == 0 ? "Drop a device here to make a chain" : Drag.active ? "Drop here for a new chain" : "";
+            color: Theme.faint;
+            font-size: 10px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// A Drum Rack's sixteen pads, laid out as Push plays them; a sample
+// dropped on a pad goes onto it.
+component RackPads inherits Rectangle {
+    in property <DeviceData> d;
+    in property <color> tint;
+    in property <int> track-index;
+    in property <int> at;
+    callback note(int, float);
+    callback select(int);
+    width: 4 * 42px;
+    for p[i] in d.pads: pad := Rectangle {
+        // The bottom row is the first four notes.
+        x: mod(i, 4) * 42px;
+        y: (3 - floor(i / 4)) * 40px + 6px;
+        width: 39px;
+        height: 37px;
+        property <bool> over: Drag.active && Drag.kind == 5
+            && Drag.x >= self.absolute-position.x && Drag.x < self.absolute-position.x + self.width
+            && Drag.y >= self.absolute-position.y && Drag.y < self.absolute-position.y + self.height;
+        changed over => { Drag.target-pad(5000 + p.note, self.over, root.track-index, root.at, p.note); }
+        DrumPad {
+            label: p.name;
+            pitch: p.note;
+            tint: p.filled ? root.tint : Theme.faint;
+            note(k, v) => {
+                root.note(k, v);
+                if v > 0 && p.chain >= 0 {
+                    root.select(p.chain);
+                }
+            }
+        }
+        if p.chain >= 0 && p.chain == d.open-chain: Rectangle {
+            border-radius: 2px;
+            border-width: 1px;
+            border-color: Theme.text;
+        }
+        if pad.over: Rectangle {
+            border-radius: 2px;
+            border-width: 2px;
+            border-color: Theme.accent;
+        }
+    }
+}
+
+component ChainDevice inherits Device {
+    in property <DeviceData> d;
+    in property <int> track-index;
+    // Its place in the chain.
+    in property <int> at;
+    in property <color> track-color;
+    callback remove-device(int, int);
+    callback toggle-device(int, int, bool);
+    callback open-device(int, int);
+    callback device-param(int, int, int, float);
+    callback device-click(int, int, int);
+    callback device-drag(int, int, int, float, float);
+    // A Drum Rack pad was played.
+    callback pad-note(int, float);
+    // A rack: a chain opened or removed, map mode switched, a macro picked.
+    callback select-chain(int, int, int);
+    callback remove-chain(int, int, int);
+    callback toggle-map(int, int);
+    callback pick-macro(int, int, int);
+    // A knob inside a rack picked in map mode (its setting on the rack).
+    callback map-knob(int, int, int);
+    // A device inside a rack (`inner-at` in chain `inner-chain`; `at` is
+    // the rack's place, so its settings go to the rack).
+    in property <int> inner-at: -1;
+    in property <int> inner-chain: -1;
+    // Map mode is on for the rack it is in.
+    in property <bool> inner-mapping;
+    callback remove-inner(int, int, int, int);
+    // A plug-in inside a rack: its window opened or closed.
+    callback open-inner(int, int, int, int);
+
+    // Map mode on a rack adds the macro's ranges beside its knobs.
+    width: d.builtin ? (d.panel-width + (d.rack > 0 && d.mapping >= 0 ? 214 : 0)) * 1px : 150px;
+    title: d.name;
+    on: d.on;
+    track: track-index;
+    index: inner-at >= 0 ? inner-at : at;
+    rack: inner-at >= 0 ? at : -1;
+    chain: inner-chain;
+    kind: d.instrument ? 0 : d.midi ? 2 : 1;
+    place-before: self.index;
+    place-after: self.index + 1;
+    can-map: d.rack > 0;
+    mapping: d.mapping >= 0;
+    map-clicked => { root.toggle-map(track-index, at); }
+    removed => {
+        if inner-at >= 0 {
+            root.remove-inner(track-index, at, inner-chain, inner-at);
+        } else {
+            root.remove-device(track-index, at);
+        }
+    }
+    tint: d.instrument ? track-color : d.midi ? Theme.midi-fx : d.builtin ? Theme.effect : d.kind == "Live" ? Theme.faint : Theme.effect;
+    toggled(v) => {
+        if inner-at >= 0 {
+            root.device-param(track-index, at, d.on-index, v ? 1 : 0);
+        } else {
+            root.toggle-device(track-index, at, v);
+        }
+    }
+    opened => {
+        if inner-at >= 0 {
+            root.open-inner(track-index, at, inner-chain, inner-at);
+        } else {
+            root.open-device(track-index, at);
+        }
+    }
+    if d.rack > 0: HorizontalLayout {
+        padding-left: 8px;
+        spacing: 4px;
+        if d.rack == 3: RackPads {
+            d: d;
+            tint: root.track-color;
+            track-index: root.track-index;
+            at: root.at;
+            note(p, v) => { root.pad-note(p, v); }
+            select(b) => { root.select-chain(track-index, at, b); }
+        }
+        if d.rack != 3: RackChains {
+            d: d;
+            tint: d.rack == 2 ? root.track-color : Theme.effect;
+            track-index: root.track-index;
+            at: root.at;
+            param(k, v) => { root.device-param(track-index, at, k, v); }
+            select(b) => { root.select-chain(track-index, at, b); }
+            remove(b) => { root.remove-chain(track-index, at, b); }
+        }
+        KnobPanel {
+            d: d;
+            tint: d.rack == 1 ? Theme.effect : root.track-color;
+            mapping: d.mapping >= 0;
+            picked: d.mapping;
+            param(k, v) => { root.device-param(track-index, at, k, v); }
+            click(k) => { root.device-click(track-index, at, k); }
+            pressed(k) => { root.pick-macro(track-index, at, k); }
+        }
+        if d.mapping >= 0: MacroRanges {
+            d: d;
+            tint: d.rack == 1 ? Theme.effect : root.track-color;
+            param(k, v) => { root.device-param(track-index, at, k, v); }
+        }
+    }
+    if d.builtin && !d.eq && d.rack == 0: KnobPanel {
+        d: d;
+        tint: d.midi ? Theme.midi-fx : Theme.effect;
+        mapping: root.inner-mapping;
+        param(k, v) => { root.device-param(track-index, at, k, v); }
+        click(k) => { root.device-click(track-index, at, k); }
+        pressed(k) => { root.map-knob(track-index, at, k); }
+    }
+    if d.eq: Eq8Panel {
+        d: d;
+        tint: d.midi ? Theme.midi-fx : Theme.effect;
+        param(k, v) => { root.device-param(track-index, at, k, v); }
+        click(k) => { root.device-click(track-index, at, k); }
+        drag(b, x, y) => { root.device-drag(track-index, at, b, x, y); }
+    }
+    if !d.builtin: VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+        Text { text: d.kind; color: Theme.text; font-size: 12px; font-weight: 700; }
+        Text { text: d.note; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
+        if d.can-open: Rectangle {
+            height: 22px;
+            border-radius: 3px;
+            background: open-area.has-hover ? Theme.line : Theme.bg;
+            Text { text: "Open window"; color: Theme.text; font-size: 11px; }
+            open-area := TouchArea { clicked => { root.opened(); } }
+        }
+    }
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 2px;
+    Text { text: label; color: Theme.dim; font-size: 10px; }
+    Rectangle {
+        height: 20px;
+        border-radius: 2px;
+        background: Theme.bg;
+        Text {
+            x: parent.width - self.width - 6px;
+            text: value;
+            color: Theme.text;
+            font-size: 11px;
+            font-family: "monospace";
+        }
+    }
+}
+
+// The selected clip: name, length and loop.
+component ClipPanel inherits Rectangle {
+    in property <SlotData> data;
+    in property <bool> has-clip;
+    property <bool> loop: true;
+    border-radius: 3px;
+    background: Theme.panel-2;
+    border-width: 1px;
+    border-color: Theme.line;
+    if !has-clip: Text {
+        text: "Select a clip";
+        color: Theme.faint;
+        font-size: 12px;
+    }
+    if has-clip: VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            height: 18px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 10px; height: 10px; border-radius: 2px; background: data.color; }
+            }
+            Text {
+                text: data.name;
+                color: Theme.text;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: data.beats + " beats";
+                color: Theme.dim;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Field { label: "Start"; value: "1.1.1"; }
+            Field { label: "End"; value: (floor(data.beats / 4) + 1) + "." + (mod(data.beats, 4) + 1) + ".1"; }
+        }
+        Rectangle {
+            height: 22px;
+            border-radius: 2px;
+            background: loop ? Theme.loop-on : Theme.slot;
+            Text { text: "Loop"; color: loop ? Theme.on-text : Theme.text; font-size: 11px; font-weight: 600; }
+            TouchArea { clicked => { root.loop = !root.loop; } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Field { label: "Signature"; value: "4 / 4"; }
+            Field { label: "Groove"; value: "None"; }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// An instrument's eight knobs in two rows, as Push's encoders turn them.
+component ParamKnobs inherits VerticalLayout {
+    in property <[ParamData]> params;
+    in property <color> tint;
+    callback changed(int, float);
+    spacing: 8px;
+    alignment: center;
+    for row in 2: HorizontalLayout {
+        spacing: 4px;
+        for col in 4: Knob {
+            label: params[row * 4 + col].name;
+            display: params[row * 4 + col].text;
+            value: params[row * 4 + col].value;
+            tint: root.tint;
+            width: 62px;
+            changed(v) => { root.changed(row * 4 + col, v); }
+        }
+    }
+}
+
+
+// One setting: its name on the left, its menu on the right.
+component SettingRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> text;
+    in property <[string]> options;
+    callback picked(int);
+    spacing: 12px;
+    height: 28px;
+    Text { width: 120px; text: root.label; color: Theme.text; font-size: 13px; vertical-alignment: center; }
+    Picker {
+        height: 26px;
+        text-size: 12px;
+        text: root.text;
+        options: root.options;
+        picked(i) => { root.picked(i); }
+    }
+}
+
+// Settings, as openDJ's: pages on the left (Audio for now), the page's
+// settings on the right. A click outside closes it.
+component SettingsPanel inherits Rectangle {
+    in property <[string]> out-devices;
+    in property <[string]> in-devices;
+    in property <[string]> rates;
+    in property <[string]> buffers;
+    in property <string> out-choice;
+    in property <string> in-choice;
+    in property <string> rate-choice;
+    in property <string> buffer-choice;
+    in property <string> info;
+    in property <string> rate-note;
+    // 0 output, 1 input, 2 sample rate, 3 buffer; the option picked.
+    callback picked(int, int);
+    callback close();
+    background: Theme.shade;
+    TouchArea { clicked => { root.close(); } }
+    Rectangle {
+        width: min(760px, root.width - 96px);
+        height: min(440px, root.height - 96px);
+        border-radius: 10px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        clip: true;
+        // Clicks inside stay inside.
+        TouchArea { }
+        HorizontalLayout {
+            Rectangle {
+                width: 190px;
+                background: Theme.bg;
+                VerticalLayout {
+                    padding: 14px;
+                    padding-top: 18px;
+                    spacing: 4px;
+                    alignment: start;
+                    Text { text: "Settings"; color: Theme.text; font-size: 18px; font-weight: 700; }
+                    Rectangle { height: 10px; }
+                    Rectangle {
+                        height: 32px;
+                        border-radius: 6px;
+                        background: Theme.select;
+                        Text { x: 10px; text: "Audio"; color: Theme.accent; font-size: 13px; font-weight: 600; }
+                    }
+                }
+            }
+            VerticalLayout {
+                padding: 22px;
+                spacing: 10px;
+                alignment: start;
+                HorizontalLayout {
+                    Text { text: "Audio"; color: Theme.text; font-size: 18px; font-weight: 700; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 12px;
+                        background: xa.has-hover ? Theme.slot-hover : transparent;
+                        Text { text: "✕"; color: Theme.dim; font-size: 12px; }
+                        xa := TouchArea { clicked => { root.close(); } }
+                    }
+                }
+                Text { text: "OUTPUT"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                SettingRow {
+                    label: "Device";
+                    text: root.out-choice;
+                    options: root.out-devices;
+                    picked(i) => { root.picked(0, i); }
+                }
+                SettingRow {
+                    label: "Sample rate";
+                    text: root.rate-choice;
+                    options: root.rates;
+                    picked(i) => { root.picked(2, i); }
+                }
+                SettingRow {
+                    label: "Buffer";
+                    text: root.buffer-choice;
+                    options: root.buffers;
+                    picked(i) => { root.picked(3, i); }
+                }
+                if root.rate-note != "": Text { text: root.rate-note; color: Theme.queued; font-size: 11px; }
+                Rectangle { height: 6px; }
+                Text { text: "INPUT"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                SettingRow {
+                    label: "Device";
+                    text: root.in-choice;
+                    options: root.in-devices;
+                    picked(i) => { root.picked(1, i); }
+                }
+                Text {
+                    text: "Tracks pick their input channels and output pairs in their I/O section.";
+                    color: Theme.dim;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 6px; }
+                Text { text: root.info; color: Theme.text; font-size: 12px; wrap: word-wrap; }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "openDJ Studio";
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 1280px;
+    min-height: 760px;
+    background: Theme.bg;
+    default-font-size: 12px;
+
+    in property <[TrackData]> tracks;
+    // Scene-major: slot (scene s, track t) is at s * tracks.length + t.
+    in property <[SlotData]> slots;
+    in property <int> scenes: 8;
+    in property <bool> playing;
+    in property <string> tempo: "124.0";
+    in property <string> position: "1.1";
+    in property <bool> link;
+    in property <int> peers;
+    in property <string> quantize: "1 Bar";
+    in property <string> load: "0%";
+    in property <string> status;
+    in property <bool> blink;
+    in property <float> main-level;
+    in property <float> main-level-r;
+    in property <float> main-peak: -200;
+    // Set from the shared controls: the window and Push both select.
+    in property <int> selected-track: 0;
+    in property <int> selected-scene: -1;
+    in property <float> main-volume: 60 / 66;
+    in property <string> return-a: "A Return";
+    in property <string> return-b: "B Return";
+    in property <color> return-a-color: Theme.return-a;
+    in property <color> return-b-color: Theme.return-b;
+    // The I/O pickers' lists: input channels ("1", …, "1/2", …), output
+    // pairs, MIDI inputs ("All Ins", ports, "No Input") and outputs ("No
+    // Output", ports).
+    in property <[string]> in-channels: ["1", "2", "1/2"];
+    in property <[string]> out-channels: ["1/2"];
+    in property <[string]> midi-froms: ["All Ins", "No Input"];
+    in property <[string]> midi-tos: ["No Output"];
+    in-out property <bool> io-shown: true;
+    // Settings: open, and the Audio page's lists and choices.
+    in-out property <bool> settings-open;
+    in property <[string]> out-devices;
+    in property <[string]> in-devices;
+    in property <[string]> rates;
+    in property <[string]> buffers;
+    in property <string> out-choice;
+    in property <string> in-choice;
+    in property <string> rate-choice;
+    in property <string> buffer-choice;
+    in property <string> audio-info;
+    in property <string> rate-note;
+    // The set: its name, and whether Open… waits on its unsaved changes.
+    in property <string> set-name;
+    in property <string> mod-key: "Ctrl+";
+    in-out property <bool> confirm-open;
+    // What the question leads to without saving: 3 Open…, 5 a new mixed set.
+    in-out property <int> confirm-then: 3;
+    // File menu: 0 Open…, 1 Save, 2 Save As…, 3 Open… without saving,
+    // 4 New Mixed Set, 5 a new mixed set without saving, 6 Export Audio….
+    callback file(int);
+    callback save-to(string);
+    // An export finished: what came of it, for the status line.
+    callback export-done(string);
+    callback open-path(string);
+
+    callback launch-clip(int, int);   // track, scene
+    // Double-click on a slot: its notes in the bottom panel.
+    callback open-notes(int, int);   // track, scene
+    // Record on the selected slot (or stop recording), and the set's undo.
+    callback record();
+    callback undo(bool);
+    // The slot being recorded, -1 for none.
+    in property <int> rec-track: -1;
+    in property <int> rec-scene: -1;
+    // The piano roll instead of the devices along the bottom, and its height.
+    in-out property <bool> notes-shown;
+    in-out property <length> panel-height: 390px;
+    callback launch-scene(int);
+    callback stop-track(int);
+    callback stop-all();
+    callback toggle-play();
+    callback tempo-step(float);
+    callback toggle-link();
+    callback next-quantize();
+    callback select(int, int);         // track, scene (-1 for none)
+    // Track, control (0 volume, 1 pan, 2 send A, 3 send B), value 0..1.
+    callback mix(int, int, float);
+    callback main-volume-changed(float);
+    // Track, instrument knob, value 0..1.
+    callback param(int, int, float);
+    // Track, pitch, velocity (0 ends the note).
+    callback play-note(int, int, float);
+    // A device in the chain: switch it on or off, open its window.
+    callback toggle-device(int, int, bool);
+    callback open-device(int, int);
+    // A built-in device's setting (track, device, setting): a knob moved
+    // (0..1), a switch clicked, or an EQ Eight band dragged (band, x, y).
+    callback device-param(int, int, int, float);
+    callback device-click(int, int, int);
+    callback device-drag(int, int, int, float, float);
+    // Track, picker (0 Audio From, 1 its channel, 2 Audio To, 3 its pair,
+    // 4 MIDI From, 5 its channel, 6 MIDI To, 7 its channel), option.
+    callback io-pick(int, int, int);
+    // Track, 0 In, 1 Auto, 2 Off.
+    callback set-monitor(int, int);
+    // Freeze or unfreeze an Arrangement track; a freeze or unfreeze is
+    // ready to swap in.
+    callback arr-freeze(int);
+    callback arr-freeze-done();
+    callback arr-new-take(int);
+    callback arr-take-pick(int, int, float, float);
+    callback arr-remove-take(int, int);
+    callback toggle-arm(int);
+    callback toggle-mute(int);
+    callback toggle-solo(int);
+    // A track's cue (outputs 3 and 4), and starting a peak over: a
+    // track's, or Main's (-1).
+    callback toggle-cue(int);
+    callback reset-peak(int);
+    // Settings opened (the device lists are read again); a setting picked
+    // (0 output, 1 input, 2 sample rate, 3 buffer) and its option.
+    callback settings-opened();
+    callback settings-pick(int, int);
+    // A device's × was clicked (track, place in its chain).
+    callback remove-device(int, int);
+    // A rack (track, its place): a chain opened or removed, map mode
+    // switched, a macro picked, a knob inside picked to map (its setting
+    // on the rack), a device inside removed (chain, place).
+    callback select-chain(int, int, int);
+    callback remove-chain(int, int, int);
+    callback toggle-map(int, int);
+    callback pick-macro(int, int, int);
+    callback map-knob(int, int, int);
+    callback remove-inner(int, int, int, int);
+    // A plug-in inside a rack (track, the rack's place, chain, place): its
+    // window opened or closed.
+    callback open-inner(int, int, int, int);
+    // The browser's devices.
+    in property <[BrowserItem]> browser-instruments;
+    in property <[BrowserItem]> browser-effects;
+    in property <[BrowserItem]> browser-midi-effects;
+    in property <[BrowserItem]> browser-plugins;
+    in property <[BrowserItem]> browser-all;
+    in property <[BrowserItem]> browser-samples;
+    in property <[BrowserItem]> browser-found;
+    callback browser-search(string);
+
+    // The top bar: the browser shown, the metronome, the key and the
+    // launch quantize as pickers, the song time.
+    in-out property <bool> browser-shown: true;
+    // The left panel's tab: 0 the Browser, 1 the Tracklist.
+    in-out property <int> left-tab: 0;
+
+    // The Tracklist and its Collection pane (see tracklist.slint).
+    in property <[TlRow]> tl-rows;
+    in property <string> tl-summary;
+    in property <string> tl-empty;
+    // A song being read before it goes in, or why it couldn't.
+    in property <string> tl-busy;
+    in property <[ColRow]> col-songs;
+    in property <string> col-count;
+    in property <string> col-note;
+    in property <string> col-bpm-chip;
+    in property <bool> col-bpm-on;
+    in property <string> col-key-chip;
+    in property <bool> col-key-on;
+    in property <string> col-genre-chip;
+    in property <[string]> col-genres;
+    callback tl-row-clicked(int);
+    callback tl-row-double-clicked(int);
+    // A tracklist edit landed: its clip (track, index), to select.
+    callback tl-edited(int, int);
+    callback col-search(string);
+    callback col-toggle-bpm();
+    callback col-toggle-key();
+    callback col-pick-genre(int);
+    callback col-song-pressed(int, bool, bool);
+    callback col-song-picked(int);
+    callback col-song-double-clicked(int);
+    in property <int> col-picked-count;
+    in property <bool> metronome;
+    callback toggle-metronome();
+    callback tap();
+    in property <string> key-root: "A";
+    in property <string> key-scale: "Minor";
+    in property <[string]> key-roots;
+    in property <[string]> key-scales;
+    callback pick-key-root(int);
+    callback pick-key-scale(int);
+    in property <[string]> quantize-options: ["None", "1/4", "1 Bar"];
+    callback pick-quantize(int);
+    in property <string> clock: "0:00";
+
+    // The Arrangement (see arrangement.slint): shown instead of the
+    // Session, what is in view, and its edits.
+    in-out property <bool> arrangement-shown;
+    in property <[ArrTrack]> arr-tracks;
+    in property <[ArrClip]> arr-clips;
+    in property <[ArrLane]> arr-lanes;
+    in property <[ArrTake]> arr-takes;
+    in property <[ArrTakeClip]> arr-take-clips;
+    in property <[ArrTick]> arr-ticks;
+    in property <[ArrMark]> arr-marks;
+    in property <image> arr-overview;
+    in property <float> arr-song-beats: 64;
+    in property <string> arr-song-length;
+    in property <length> arr-content-height;
+    in-out property <float> arr-view-start: 0;
+    in-out property <float> arr-ppb: 6;
+    in property <float> arr-playhead;
+    in property <float> arr-snap: 4;
+    in property <string> arr-snap-label: "1 Bar";
+    // Some track plays a Session clip instead of the Arrangement.
+    in property <bool> arr-off;
+    out property <length> arr-timeline-width: arr.timeline-width;
+    out property <length> arr-body-height: arr.body-height;
+    callback arr-locate(float);
+    callback arr-select-clip(int, int);
+    callback arr-clip-edit(int, int, int, float);
+    callback arr-deselect();
+    callback arr-fold(int);
+    callback arr-add-locator();
+    callback arr-remove-locator(int);
+    callback arr-jump-locator(bool);
+    callback arr-pick-snap(int);
+    callback back-to-arrangement();
+    // Delete the selected clip (closing the gap, with Shift); split at
+    // the song position.
+    callback arr-delete(bool);
+    callback arr-split();
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control || event.modifiers.meta) && !event.modifiers.alt {
+                if event.text == "s" || event.text == "S" {
+                    root.file(event.modifiers.shift ? 2 : 1);
+                    return accept;
+                }
+                if event.text == "o" || event.text == "O" {
+                    root.file(0);
+                    return accept;
+                }
+                if event.text == "z" || event.text == "Z" {
+                    root.undo(event.modifiers.shift);
+                    return accept;
+                }
+                if root.arrangement-shown && (event.text == "e" || event.text == "E") {
+                    root.arr-split();
+                    return accept;
+                }
+            }
+            // The piano roll's shortcuts while it shows.
+            if root.notes-shown && Piano.key(event.text, event.modifiers.shift,
+                    event.modifiers.control || event.modifiers.meta, event.modifiers.alt) {
+                return accept;
+            }
+            if root.arrangement-shown && (event.text == Key.Delete || event.text == Key.Backspace) {
+                root.arr-delete(event.modifiers.shift);
+                return accept;
+            }
+            // Tab: the clip's notes or the track's devices.
+            if event.text == Key.Tab && !event.modifiers.control && !event.modifiers.meta {
+                root.notes-shown = !root.notes-shown;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    property <TrackData> track: tracks[selected-track];
+    property <bool> has-clip: selected-scene >= 0
+        && slots[selected-scene * tracks.length + selected-track].state != SlotState.empty;
+
+    VerticalLayout {
+        // ------------------------------------------------------- top bar
+        // The browser switch and the song's settings on the left, the
+        // transport in the middle, the set and the views on the right.
+        Rectangle {
+            height: 40px;
+            background: Theme.panel;
+            settings-bar := HorizontalLayout {
+                x: 0;
+                width: self.preferred-width;
+                height: parent.height;
+                padding-left: 10px;
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    Pill {
+                        label: "◧";
+                        on: root.browser-shown;
+                        clicked => { root.browser-shown = !root.browser-shown; }
+                    }
+                }
+                Rectangle { width: 4px; }
+                VerticalLayout {
+                    alignment: center;
+                    Pill {
+                        label: root.link ? "Link · " + root.peers : "Link";
+                        on: root.link;
+                        clicked => { root.toggle-link(); }
+                    }
+                }
+                VerticalLayout { alignment: center; Pill { label: "−"; clicked => { root.tempo-step(-1); } } }
+                Readout { value: root.tempo; value-width: 44px; }
+                VerticalLayout { alignment: center; Pill { label: "+"; clicked => { root.tempo-step(1); } } }
+                VerticalLayout { alignment: center; Pill { label: "Tap"; clicked => { root.tap(); } } }
+                VerticalLayout { alignment: center; Pill { label: "4 / 4"; } }
+                VerticalLayout {
+                    alignment: center;
+                    Pill { label: "Click"; on: root.metronome; clicked => { root.toggle-metronome(); } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Picker {
+                        width: 66px;
+                        height: 24px;
+                        text: root.quantize;
+                        options: root.quantize-options;
+                        text-size: 12px;
+                        picked(i) => { root.pick-quantize(i); }
+                    }
+                }
+                Text { text: "Key"; color: Theme.accent; font-size: 12px; vertical-alignment: center; }
+                VerticalLayout {
+                    alignment: center;
+                    Picker {
+                        width: 44px;
+                        height: 24px;
+                        text: root.key-root;
+                        options: root.key-roots;
+                        text-size: 12px;
+                        picked(i) => { root.pick-key-root(i); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Picker {
+                        width: 84px;
+                        height: 24px;
+                        text: root.key-scale;
+                        options: root.key-scales;
+                        text-size: 12px;
+                        picked(i) => { root.pick-key-scale(i); }
+                    }
+                }
+            }
+            // In the middle, unless the settings on the left reach it.
+            transport := HorizontalLayout {
+                x: max((parent.width - self.preferred-width) / 2, settings-bar.preferred-width + 16px);
+                width: self.preferred-width;
+                height: parent.height;
+                spacing: 6px;
+                Readout { value: root.position; value-width: 54px; }
+                VerticalLayout {
+                    alignment: center;
+                    Pill { label: "▶"; on: root.playing; clicked => { if !root.playing { root.toggle-play(); } } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Pill { label: "■"; clicked => { if root.playing { root.toggle-play(); } } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Pill {
+                        label: "●";
+                        on: root.rec-track >= 0;
+                        clicked => { root.record(); }
+                    }
+                }
+                Readout { value: root.clock; value-width: 64px; }
+            }
+            HorizontalLayout {
+                x: parent.width - self.preferred-width;
+                width: self.preferred-width;
+                height: parent.height;
+                padding-right: 10px;
+                spacing: 6px;
+                Text {
+                    text: root.set-name;
+                    color: Theme.dim;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: 160px;
+                }
+                VerticalLayout { alignment: center; FileMenu { mod-key: root.mod-key; action(i) => { root.file(i); } } }
+                VerticalLayout { alignment: center; SkinMenu { } }
+                Readout { title: "CPU"; value: root.load; value-width: 34px; }
+                if !root.arrangement-shown: VerticalLayout {
+                    alignment: center;
+                    Pill { label: "I/O"; on: root.io-shown; clicked => { root.io-shown = !root.io-shown; } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Pill { label: "Session"; on: !root.arrangement-shown; clicked => { root.arrangement-shown = false; } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Pill { label: "Arrangement"; on: root.arrangement-shown; clicked => { root.arrangement-shown = true; } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Pill {
+                        label: "⚙";
+                        on: root.settings-open;
+                        clicked => {
+                            root.settings-opened();
+                            root.settings-open = true;
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            if root.browser-shown: VerticalLayout {
+                width: 330px;
+                // Browser | Tracklist.
+                Rectangle {
+                    height: 34px;
+                    background: Theme.panel;
+                    HorizontalLayout {
+                        padding: 5px;
+                        padding-left: 8px;
+                        spacing: 4px;
+                        alignment: start;
+                        Pill { label: "Browser"; on: root.left-tab == 0; clicked => { root.left-tab = 0; } }
+                        Pill { label: "Tracklist"; on: root.left-tab == 1; clicked => { root.left-tab = 1; } }
+                        if root.tl-busy != "": Text {
+                            text: root.tl-busy;
+                            color: Theme.dim;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+                if root.left-tab == 0: Browser {
+                    vertical-stretch: 1;
+                    instruments: root.browser-instruments;
+                    effects: root.browser-effects;
+                    midi-effects: root.browser-midi-effects;
+                    all: root.browser-all;
+                    samples: root.browser-samples;
+                    found: root.browser-found;
+                    search(t) => { root.browser-search(t); }
+                    plugins: root.browser-plugins;
+                }
+                if root.left-tab == 1: TracklistPanel {
+                    vertical-stretch: 1;
+                    rows: root.tl-rows;
+                    summary: root.tl-summary;
+                    empty-note: root.tl-empty;
+                    songs: root.col-songs;
+                    col-count: root.col-count;
+                    col-note: root.col-note;
+                    bpm-chip: root.col-bpm-chip;
+                    bpm-on: root.col-bpm-on;
+                    key-chip: root.col-key-chip;
+                    key-on: root.col-key-on;
+                    genre-chip: root.col-genre-chip;
+                    genres: root.col-genres;
+                    row-clicked(i) => { root.tl-row-clicked(i); }
+                    row-double-clicked(i) => { root.tl-row-double-clicked(i); }
+                    search(t) => { root.col-search(t); }
+                    toggle-bpm => { root.col-toggle-bpm(); }
+                    toggle-key => { root.col-toggle-key(); }
+                    pick-genre(i) => { root.col-pick-genre(i); }
+                    picked-count: root.col-picked-count;
+                    song-pressed(i, toggle, run) => { root.col-song-pressed(i, toggle, run); }
+                    song-picked(i) => { root.col-song-picked(i); }
+                    song-double-clicked(i) => { root.col-song-double-clicked(i); }
+                }
+            }
+            if root.browser-shown: Rectangle { width: 1px; background: Theme.line; }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                // The Session or the Arrangement, in the same place.
+                Rectangle {
+                vertical-stretch: 1;
+                arr := ArrangementView {
+                    visible: root.arrangement-shown;
+                    tracks: root.arr-tracks;
+                    clips: root.arr-clips;
+                    lanes: root.arr-lanes;
+                    takes: root.arr-takes;
+                    take-clips: root.arr-take-clips;
+                    ticks: root.arr-ticks;
+                    marks: root.arr-marks;
+                    overview: root.arr-overview;
+                    song-beats: root.arr-song-beats;
+                    song-length: root.arr-song-length;
+                    content-height: root.arr-content-height;
+                    view-start <=> root.arr-view-start;
+                    ppb <=> root.arr-ppb;
+                    playhead: root.arr-playhead;
+                    playing: root.playing;
+                    snap: root.arr-snap;
+                    snap-label: root.arr-snap-label;
+                    off-arrangement: root.arr-off;
+                    locate(b) => { root.arr-locate(b); }
+                    select-clip(t, i) => { root.arr-select-clip(t, i); }
+                    clip-edit(t, i, m, v) => { root.arr-clip-edit(t, i, m, v); }
+                    deselect => { root.arr-deselect(); }
+                    select-track(t) => { root.select(t, root.selected-scene); }
+                    toggle-mute(t) => { root.toggle-mute(t); }
+                    toggle-solo(t) => { root.toggle-solo(t); }
+                    toggle-arm(t) => { root.toggle-arm(t); }
+                    freeze(t) => { root.arr-freeze(t); }
+                    new-take(t) => { root.arr-new-take(t); }
+                    take-pick(t, k, a, b) => { root.arr-take-pick(t, k, a, b); }
+                    remove-take(t, k) => { root.arr-remove-take(t, k); }
+                    fold(t) => { root.arr-fold(t); }
+                    volume(t, v) => { root.mix(t, 0, v); }
+                    add-locator => { root.arr-add-locator(); }
+                    remove-locator(i) => { root.arr-remove-locator(i); }
+                    jump-locator(n) => { root.arr-jump-locator(n); }
+                    pick-snap(i) => { root.arr-pick-snap(i); }
+                    back-to-arrangement => { root.back-to-arrangement(); }
+                }
+                // ------------------------------------------- session view
+                session := Rectangle {
+                    visible: !root.arrangement-shown;
+                    background: Theme.bg;
+                    // Every column as narrow as Live's.
+                    property <length> col-w: 100px;
+                    property <length> ret: 100px;
+                    property <length> main: 100px;
+                    property <length> gap: 2px;
+                    property <length> head: 24px;
+                    property <length> row-h: 22px;
+                    property <length> mixer: 270px;
+                    property <length> stop-y: head + gap + scenes * (row-h + gap);
+                    property <length> ret-x: self.width - main - 2 * (ret + gap) - gap;
+                    property <length> main-x: self.width - main;
+                    property <length> mixer-y: self.height - mixer;
+                    // The I/O section, above the mixer, when shown and there's room.
+                    property <length> io: root.io-shown && self.height - mixer - stop-y - row-h - gap >= 172px ? 172px : 0px;
+                    property <length> io-y: mixer-y - io;
+                    property <length> tracks-end: tracks.length * (col-w + gap);
+
+                    // Tracks, scrolling sideways when there are more than fit.
+                    Flickable {
+                    x: 0;
+                    y: 0;
+                    width: session.ret-x - session.gap;
+                    height: session.height;
+                    content-width: max(self.width, session.tracks-end + 160px);
+                    mouse-drag-pan-enabled: false;
+                    for t[i] in tracks: Rectangle {
+                        x: i * (session.col-w + session.gap);
+                        width: session.col-w;
+                        height: session.height;
+                        background: Theme.panel.with-alpha(0.5);
+                        // A device dropped on the column goes to the end of
+                        // the track's chain.
+                        property <bool> drop-over: Drag.active
+                            && Drag.x >= self.absolute-position.x && Drag.x < self.absolute-position.x + self.width
+                            && Drag.y >= self.absolute-position.y && Drag.y < self.absolute-position.y + session.mixer-y;
+                        changed drop-over => { Drag.target(1000 + i, self.drop-over, i, -1); }
+                        // Header.
+                        Rectangle {
+                            y: 0;
+                            height: session.head;
+                            background: i == selected-track ? t.color : t.color.with-alpha(0.8);
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 5px;
+                                Text {
+                                    text: (i + 1) + " " + t.name;
+                                    color: Theme.on-text;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if t.kind != "MIDI": Text { text: t.kind; color: Theme.on-text-dim; font-size: 9px; font-weight: 700; vertical-alignment: center; }
+                            }
+                            TouchArea { clicked => { root.select(i, selected-scene); } }
+                        }
+                        // Clip slots.
+                        for s in scenes: ClipSlot {
+                            y: session.head + session.gap + s * (session.row-h + session.gap);
+                            height: session.row-h;
+                            data: slots[s * tracks.length + i];
+                            blink: root.blink;
+                            progress: t.progress;
+                            selected: i == selected-track && s == selected-scene;
+                            recording: i == root.rec-track && s == root.rec-scene;
+                            launch => { root.launch-clip(i, s); }
+                            open => { root.open-notes(i, s); }
+                        }
+                        // Stop button.
+                        Rectangle {
+                            y: session.stop-y;
+                            height: session.row-h;
+                            background: stop.has-hover ? Theme.slot-hover : Theme.slot;
+                            border-width: t.stopping ? 1px : 0px;
+                            border-color: root.blink ? Theme.queued : Theme.queued.with-alpha(0.25);
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                background: t.progress >= 0 ? Theme.text : Theme.faint;
+                            }
+                            stop := TouchArea { clicked => { root.stop-track(i); } }
+                        }
+                        // Selection outline.
+                        if i == selected-track: Rectangle {
+                            border-width: 1px;
+                            border-color: t.color;
+                        }
+                        if drop-over && Drag.owner == 1000 + i: Rectangle {
+                            y: 0;
+                            height: session.mixer-y;
+                            border-width: 2px;
+                            border-color: Theme.accent;
+                            background: Theme.accent.with-alpha(0.08);
+                        }
+                        if session.io > 0: IoSection {
+                            y: session.io-y;
+                            height: session.io;
+                            t: t;
+                            in-channels: root.in-channels;
+                            out-channels: root.out-channels;
+                            midi-froms: root.midi-froms;
+                            midi-tos: root.midi-tos;
+                            picked(which, k) => { root.io-pick(i, which, k); }
+                            monitor(m) => { root.set-monitor(i, m); }
+                        }
+                        // Mixer strip.
+                        Strip {
+                            y: session.mixer-y;
+                            height: session.mixer;
+                            tint: t.color;
+                            level: t.level;
+                            level-r: t.level-r;
+                            peak: t.peak;
+                            cue: t.cue;
+                            cue-toggled => { root.toggle-cue(i); }
+                            peak-reset => { root.reset-peak(i); }
+                            armed: t.armed;
+                            arm-toggled => { root.toggle-arm(i); }
+                            active: !t.muted;
+                            solo: t.solo;
+                            active-toggled => { root.toggle-mute(i); }
+                            solo-toggled => { root.toggle-solo(i); }
+                            volume: t.volume;
+                            pan: t.pan;
+                            pan-text: t.pan-text;
+                            send-a: t.send-a;
+                            send-b: t.send-b;
+                            changed(which, v) => { root.mix(i, which, v); }
+                        }
+                        Rectangle {
+                            y: session.mixer-y;
+                            height: 1px;
+                            background: t.color;
+                        }
+                    }
+
+                    // Drop area for new tracks.
+                    Rectangle {
+                        x: session.tracks-end + 10px;
+                        y: session.head + session.gap;
+                        width: max(0px, session.ret-x - session.tracks-end - 20px);
+                        height: session.io-y - session.head - 2 * session.gap;
+                        if self.width > 130px: VerticalLayout {
+                            alignment: start;
+                            spacing: 4px;
+                            for label in ["+ MIDI track", "+ Audio track", "+ Return track"]: HorizontalLayout {
+                                alignment: start;
+                                Rectangle {
+                                    width: 110px;
+                                    height: 22px;
+                                    border-radius: 2px;
+                                    background: add.has-hover ? Theme.slot-hover : Theme.slot;
+                                    Text { x: 8px; text: label; color: Theme.dim; font-size: 11px; }
+                                    add := TouchArea { }
+                                }
+                            }
+                        }
+                        if self.width > 200px: Text {
+                            text: "Drop files or devices to add a track";
+                            color: Theme.faint;
+                            font-size: 12px;
+                        }
+                    }
+
+                    }
+
+                    // Returns A and B.
+                    for r[i] in [
+                        { name: root.return-a, color: root.return-a-color, letter: "A" },
+                        { name: root.return-b, color: root.return-b-color, letter: "B" },
+                    ]: Rectangle {
+                        x: session.ret-x + i * (session.ret + session.gap);
+                        width: session.ret;
+                        height: session.height;
+                        background: r.color.with-alpha(0.06);
+                        Rectangle {
+                            y: 0;
+                            height: session.head;
+                            background: r.color;
+                            Text {
+                                x: 6px;
+                                text: r.name;
+                                color: Theme.on-text;
+                                font-size: 12px;
+                                font-weight: 700;
+                            }
+                        }
+                        Strip {
+                            y: session.mixer-y;
+                            height: session.mixer;
+                            tint: r.color;
+                            sends: false;
+                            arm: false;
+                            has-cue: false;
+                            free: true;
+                            level: 0;
+                        }
+                        Rectangle { y: session.mixer-y; height: 1px; background: r.color; }
+                    }
+
+                    // Main: scene launch buttons and the main fader.
+                    Rectangle {
+                        x: session.main-x;
+                        width: session.main;
+                        height: session.height;
+                        background: Theme.panel;
+                        Rectangle {
+                            y: 0;
+                            height: session.head;
+                            background: Theme.select;
+                            Text {
+                                x: 6px;
+                                text: "Main";
+                                color: Theme.text;
+                                font-size: 12px;
+                                font-weight: 700;
+                            }
+                        }
+                        for s in scenes: Rectangle {
+                            y: session.head + session.gap + s * (session.row-h + session.gap);
+                            height: session.row-h;
+                            background: sa.has-hover ? Theme.slot-hover : Theme.slot;
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                Text { text: "▶"; color: Theme.dim; font-size: 10px; vertical-alignment: center; width: 10px; }
+                                Text {
+                                    text: s + 1;
+                                    color: Theme.text;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            sa := TouchArea { clicked => { root.launch-scene(s); } }
+                        }
+                        Rectangle {
+                            y: session.stop-y;
+                            height: session.row-h;
+                            background: stop-all.has-hover ? Theme.slot-hover : Theme.slot;
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle { width: 8px; height: 8px; background: Theme.text; }
+                                }
+                                Text { text: "Stop all"; color: Theme.text; font-size: 11px; vertical-alignment: center; }
+                            }
+                            stop-all := TouchArea { clicked => { root.stop-all(); } }
+                        }
+                        Strip {
+                            y: session.mixer-y;
+                            height: session.mixer;
+                            tint: Theme.accent;
+                            sends: false;
+                            arm: false;
+                            has-cue: false;
+                            level: root.main-level;
+                            level-r: root.main-level-r;
+                            peak: root.main-peak;
+                            peak-reset => { root.reset-peak(-1); }
+                            volume: root.main-volume;
+                            changed(which, v) => {
+                                if which == 0 {
+                                    root.main-volume-changed(v);
+                                }
+                            }
+                        }
+                        Rectangle { y: session.mixer-y; height: 1px; background: Theme.select; }
+                    }
+                }
+                }
+                Rectangle { height: 1px; background: Theme.line; }
+
+                // ---------------------------------------- piano roll
+                if root.notes-shown: Rectangle {
+                    height: root.panel-height;
+                    VerticalLayout {
+                        // Drag to make the panel taller or shorter.
+                        Rectangle {
+                            height: 4px;
+                            background: resize.has-hover || resize.pressed ? Theme.accent-dark : Theme.line;
+                            resize := TouchArea {
+                                mouse-cursor: row-resize;
+                                moved => {
+                                    root.panel-height = clamp(root.panel-height - (self.mouse-y - self.pressed-y),
+                                        220px, max(220px, root.height - 300px));
+                                }
+                            }
+                        }
+                        PianoRoll { }
+                    }
+                }
+                // ------------------------------------------- device row
+                if !root.notes-shown: Rectangle {
+                    height: 214px;
+                    background: Theme.panel;
+                    // Scrolls sideways when the chain is wider than the window.
+                    Flickable {
+                    content-width: max(self.width, 1270px);
+                    mouse-drag-pan-enabled: false;
+                    HorizontalLayout {
+                        width: max(parent.width, 1270px);
+                        padding: 8px;
+                        spacing: 6px;
+                        alignment: start;
+                        ClipPanel {
+                            width: 200px;
+                            has-clip: root.has-clip;
+                            data: root.has-clip ? slots[selected-scene * tracks.length + selected-track] : { name: "", beats: 0 };
+                        }
+                        if track.audio: Device {
+                            width: 180px;
+                            title: "Audio In";
+                            tint: track.color;
+                            selected: true;
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 6px;
+                                Text { text: track.input == "" ? "No input" : track.input; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                Text { text: track.audio-from == "No Input" ? "Recordings play from the clips." : (track.monitor == 0 ? "Plays what comes in; its clips are quiet (Monitor In)." : track.monitor == 1 ? "Plays what comes in when armed and no clip plays (Monitor Auto)." : "Plays its clips only (Monitor Off)."); color: Theme.dim; font-size: 11px; wrap: word-wrap; }
+                            }
+                        }
+                        // MIDI effects come first: they change the notes the
+                        // instrument plays.
+                        for d[i] in track.midi-chain: ChainDevice {
+                            d: d;
+                            at: i;
+                            track-index: selected-track;
+                            track-color: track.color;
+                            remove-device(t, k) => { root.remove-device(t, k); }
+                            toggle-device(t, k, v) => { root.toggle-device(t, k, v); }
+                            open-device(t, k) => { root.open-device(t, k); }
+                            device-param(t, k, p, v) => { root.device-param(t, k, p, v); }
+                            device-click(t, k, p) => { root.device-click(t, k, p); }
+                            device-drag(t, k, b, x, y) => { root.device-drag(t, k, b, x, y); }
+                            pad-note(p, v) => { root.play-note(selected-track, p, v); }
+                        }
+                        if track.drums && !track.plugin-instrument: Device {
+                            width: 480px;
+                            title: track.device;
+                            tint: track.color;
+                            selected: true;
+                            HorizontalLayout {
+                                padding: 8px;
+                                spacing: 10px;
+                                // Laid out as Push plays them in Note mode.
+                                GridLayout {
+                                    spacing: 3px;
+                                    width: 190px;
+                                    Row {
+                                        DrumPad { label: "Ride"; pitch: 51; tint: track.color; note(p, v) => { root.play-note(selected-track, p, v); } }
+                                        Rectangle { }
+                                        Rectangle { }
+                                        Rectangle { }
+                                    }
+                                    Row {
+                                        DrumPad { label: "Clap"; pitch: 39; tint: track.color; note(p, v) => { root.play-note(selected-track, p, v); } }
+                                        DrumPad { label: "Rim"; pitch: 37; tint: track.color; note(p, v) => { root.play-note(selected-track, p, v); } }
+                                        DrumPad { label: "Cowbell"; pitch: 56; tint: track.color; note(p, v) => { root.play-note(selected-track, p, v); } }
+                                        DrumPad { label: "Crash"; pitch: 49; tint: track.color; note(p, v) => { root.play-note(selected-track, p, v); } }
+                                    }
+                                    Row {
+                                        DrumPad { label: "Kick"; pitch: 36; tint: track.color; note(p, v) => { root.play-note(selected-track, p, v); } }
+                                        DrumPad { label: "Snare"; pitch: 38; tint: track.color; note(p, v) => { root.play-note(selected-track, p, v); } }
+                                        DrumPad { label: "Closed hat"; pitch: 42; tint: track.color; note(p, v) => { root.play-note(selected-track, p, v); } }
+                                        DrumPad { label: "Open hat"; pitch: 46; tint: track.color; note(p, v) => { root.play-note(selected-track, p, v); } }
+                                    }
+                                }
+                                ParamKnobs {
+                                    params: track.params;
+                                    tint: track.color;
+                                    changed(i, v) => { root.param(selected-track, i, v); }
+                                }
+                            }
+                        }
+                        if !track.drums && !track.audio && !track.plugin-instrument: Device {
+                            width: 300px;
+                            title: track.device;
+                            tint: track.color;
+                            selected: true;
+                            HorizontalLayout {
+                                padding: 8px;
+                                alignment: center;
+                                ParamKnobs {
+                                    params: track.params;
+                                    tint: track.color;
+                                    changed(i, v) => { root.param(selected-track, i, v); }
+                                }
+                            }
+                        }
+                        // A set's own devices after the instrument: plug-ins
+                        // run, Live's own are listed until they have built-in
+                        // matches.
+                        for d[i] in track.chain: HorizontalLayout {
+                            spacing: 6px;
+                            ChainDevice {
+                                d: d;
+                                at: track.midi-count + i;
+                                track-index: selected-track;
+                                track-color: track.color;
+                                remove-device(t, k) => { root.remove-device(t, k); }
+                                toggle-device(t, k, v) => { root.toggle-device(t, k, v); }
+                                open-device(t, k) => { root.open-device(t, k); }
+                                device-param(t, k, p, v) => { root.device-param(t, k, p, v); }
+                                device-click(t, k, p) => { root.device-click(t, k, p); }
+                                device-drag(t, k, b, x, y) => { root.device-drag(t, k, b, x, y); }
+                                pad-note(p, v) => { root.play-note(selected-track, p, v); }
+                                select-chain(t, k, b) => { root.select-chain(t, k, b); }
+                                remove-chain(t, k, b) => { root.remove-chain(t, k, b); }
+                                toggle-map(t, k) => { root.toggle-map(t, k); }
+                                pick-macro(t, k, m) => { root.pick-macro(t, k, m); }
+                            }
+                            // The open chain's devices, framed in the rack's
+                            // colour, then a place to drop more.
+                            if track.rack-at == track.midi-count + i: Rectangle {
+                                border-radius: 3px;
+                                border-width: 1px;
+                                border-color: (d.rack == 1 ? Theme.effect : track.color).with-alpha(0.6);
+                                background: (d.rack == 1 ? Theme.effect : track.color).with-alpha(0.05);
+                                HorizontalLayout {
+                                    padding-left: 3px;
+                                    padding-right: 3px;
+                                    spacing: 4px;
+                                    for e[k] in track.inner: ChainDevice {
+                                        d: e;
+                                        at: track.rack-at;
+                                        inner-at: k;
+                                        inner-chain: track.rack-chain;
+                                        inner-mapping: d.mapping >= 0;
+                                        track-index: selected-track;
+                                        track-color: track.color;
+                                        device-param(t, a, p, v) => { root.device-param(t, a, p, v); }
+                                        device-click(t, a, p) => { root.device-click(t, a, p); }
+                                        map-knob(t, a, p) => { root.map-knob(t, a, p); }
+                                        remove-inner(t, a, b, x) => { root.remove-inner(t, a, b, x); }
+                                        open-inner(t, a, b, x) => { root.open-inner(t, a, b, x); }
+                                    }
+                                    inner-end := Rectangle {
+                                        width: 96px;
+                                        border-radius: 3px;
+                                        border-width: self.hot ? 2px : 1px;
+                                        border-color: self.hot ? Theme.accent : Theme.line;
+                                        background: self.hot ? Theme.accent.with-alpha(0.08) : transparent;
+                                        property <bool> over: Drag.active
+                                            && Drag.x >= self.absolute-position.x - 3px && Drag.x < self.absolute-position.x + self.width
+                                            && Drag.y >= self.absolute-position.y && Drag.y < self.absolute-position.y + self.height;
+                                        property <bool> hot: self.over && Drag.owner == 7500;
+                                        changed over => { Drag.target-in(7500, self.over, selected-track, track.rack-at, track.rack-chain, track.inner.length); }
+                                        Text {
+                                            width: parent.width - 8px;
+                                            text: track.chain-name + "\n\n+\nDrop a device into this chain";
+                                            color: Theme.faint;
+                                            font-size: 10px;
+                                            wrap: word-wrap;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        end-place := Rectangle {
+                            width: 130px;
+                            border-radius: 3px;
+                            border-width: self.hot ? 2px : 1px;
+                            border-color: self.hot ? Theme.accent : Theme.line;
+                            background: self.hot ? Theme.accent.with-alpha(0.08) : transparent;
+                            property <bool> over: Drag.active
+                                && Drag.x >= self.absolute-position.x - 3px && Drag.x < self.absolute-position.x + self.width
+                                && Drag.y >= self.absolute-position.y && Drag.y < self.absolute-position.y + self.height;
+                            property <bool> hot: self.over && Drag.owner == 3000;
+                            changed over => { Drag.target(3000, self.over, selected-track, track.midi-count + track.chain.length); }
+                            Text {
+                                text: "+\nDrop an effect here";
+                                color: Theme.faint;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------- status
+        Rectangle {
+            height: 22px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                Text {
+                    text: root.status;
+                    color: Theme.dim;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: tracks.length + " tracks · " + scenes + " scenes · sends and returns are a preview";
+                    color: Theme.faint;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // The device being dragged.
+    if Drag.active: Rectangle {
+        x: Drag.x + 12px;
+        y: Drag.y + 6px;
+        width: ghost.preferred-width + 20px;
+        height: 24px;
+        border-radius: 3px;
+        background: Drag.kind == 0 || Drag.kind == 5 ? Theme.accent : (Drag.kind == 2 ? Theme.midi-fx : Theme.effect);
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Theme.shadow;
+        ghost := Text {
+            text: Drag.label;
+            color: Theme.on-text;
+            font-size: 12px;
+            font-weight: 700;
+        }
+    }
+
+    // The song being dragged, and what letting go does.
+    if SongDrag.active: Rectangle {
+        x: SongDrag.x + 12px;
+        y: SongDrag.y + 6px;
+        width: song-ghost.preferred-width + 20px;
+        height: 36px;
+        border-radius: 3px;
+        background: Theme.accent;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Theme.shadow;
+        song-ghost := VerticalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            alignment: center;
+            Text { text: SongDrag.label; color: Theme.on-text; font-size: 12px; font-weight: 700; }
+            Text {
+                text: SongDrag.mode == 1 ? (SongDrag.from-row >= 0 ? "drop: moves here" : "drop: plays here")
+                    : SongDrag.mode >= 2 ? "drop: takes its place"
+                    : SongDrag.from-row >= 0 ? "drag between songs to move" : "drop between songs to add, on one to swap";
+                color: Theme.on-text-soft;
+                font-size: 10.5px;
+            }
+        }
+    }
+
+    if root.settings-open: SettingsPanel {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        out-devices: root.out-devices;
+        in-devices: root.in-devices;
+        rates: root.rates;
+        buffers: root.buffers;
+        out-choice: root.out-choice;
+        in-choice: root.in-choice;
+        rate-choice: root.rate-choice;
+        buffer-choice: root.buffer-choice;
+        info: root.audio-info;
+        rate-note: root.rate-note;
+        picked(field, i) => { root.settings-pick(field, i); }
+        close => { root.settings-open = false; }
+    }
+    if root.confirm-open: UnsavedQuestion {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        name: root.set-name;
+        answer(a) => {
+            root.confirm-open = false;
+            if a == 0 { root.file(1); }
+            if a == 1 { root.file(root.confirm-then); }
+        }
+    }
+}

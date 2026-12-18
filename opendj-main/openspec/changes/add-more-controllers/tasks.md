@@ -1,0 +1,21 @@
+# Tasks
+
+## 1. List
+
+- [ ] 1.1 Pick the controllers; find testers for each
+
+## 2. Controllers
+
+- [ ] 2.1 Check and fix each Mixxx mapping; draw its layout; screenshot in the Controller Editor
+- [ ] 2.2 Write openDJ mappings for the ones without a Mixxx mapping
+- [ ] 2.3 Mark supported controllers in Settings › Controllers
+- [ ] 2.4 Add a user guide page per controller in website/book/src/guide
+- [x] 2.5 Numark V7 (asked for 2026-11-02): Beta, layout and guide; keep the Mixxx 1.x controls its mapping uses (`[ChannelN],flanger` and `[Flanger]` through the deck's Pad FX unit, `reloop_exit`, deck `bpm_tap`). Tester call in issue #228
+- [x] 2.6 Xone K2: openDJ's own two-deck mapping (`.opendj-mapping`, Latching Layers off, channel 15), shipped next to Mixxx's and picked first; openDJ ships mappings in its own format
+- [ ] 2.7 Xone K2: openDJ's own four-deck mapping
+
+- [x] 2.8 DDJ-400 secondary pad modes: Keyboard, Pad FX1, Pad FX2 and Key Shift bindings on both decks, controller layout and guide; tested on hardware (issue #812). Shared on-screen Pad FX highlighting remains follow-up work.
+
+## Workflow follow-up
+
+- Archive the change once its PR is merged, so the main specs take its requirements.

@@ -1,0 +1,405 @@
+// Browser: folder tree, track list and a side panel (Automix, Shortlist, Playlist and more).
+// Plain rows, lilac selection, rounded sidebar items.
+import { BrowserFocus, BrowserPane } from "browser_focus.slint";
+import { Theme } from "theme.slint";
+import { SourceUi, SearchesPanel, SourceResults, SourceSetup } from "sources.slint";
+import { InstrumentsPanel } from "plugin_panel.slint";
+import { SessionUi } from "session.slint";
+import { InstrumentsUi } from "instruments.slint";
+import { NowPlayingView } from "nowplaying.slint";
+import { PageView, PageUi } from "pages.slint";
+import { BuyDialog, CleanupPanel, FixNamesDialog, GenrePanel, HealthBar, HealthPanel, ListsPanel, ReviewCard } from "library_health.slint";
+import { SourceRail } from "library_rail.slint";
+import { SidePanel } from "library_side.slint";
+import { AlbumsUi, BrowserPanels, BuyUi, CleanupUi, FixNamesUi, Folder, HealthUi, KeepGoingUi, LibraryEdit, ListsUi, SideRow, StoreUi, TrackDrag, TrackRow } from "library_state.slint";
+import { TrackList } from "library_tracks.slint";
+import { FolderTree } from "library_tree.slint";
+export { ListPanel, MenuBackground, MenuLine, MenuSeparator } from "library_menus.slint";
+export { DragGrip } from "library_rail.slint";
+export { AlbumTile, AlbumsUi, BrowserPanels, BuyGroup, BuyRow, BuyUi, CatalogRow, CatalogSearch, Choice, CleanupRow, CleanupUi, ColumnUi, FilesUi, FixNamesUi, Folder, GenreRow, HealthArea, HealthCard, HealthChip, HealthHold, HealthLine, HealthReview, HealthStage, HealthStep, HealthUi, KeepGoingUi, LibraryEdit, ListColumn, ListCue, ListIssueRow, ListText, ListsUi, MatchUi, MenuListRow, MenuTag, MoveTarget, NotesUi, RequestRow, RequestsUi, RailOrder, SideRow, SideTab, SideTabs, SidelistUi, StoreUi, StreamMatch, TagGroupCard, TrackDrag, TrackRow, UpNextUi, WantedUi } from "library_state.slint";
+
+// A panel's draggable edge: 6 px wide, a resize cursor, a lilac line
+// while hovered or dragged. `dragged` gives the move since the last one.
+component PanelEdge inherits Rectangle {
+    callback dragged(dx: length);
+    callback released();
+    width: 6px;
+    height: 100%;
+    z: 3;
+    if ta.has-hover || ta.pressed: Rectangle { x: 2px; width: 2px; background: Theme.accent; }
+    ta := TouchArea {
+        mouse-cursor: col-resize;
+        moved => {
+            if self.pressed {
+                dragged(self.mouse-x - self.pressed-x);
+            }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up {
+                released();
+            }
+        }
+    }
+}
+
+export component Browser inherits HorizontalLayout {
+    // The layout showing, for the panels' widths (BrowserPanels).
+    in property <int> layout;
+    property <length> lists-width: BrowserPanels.lists-widths[layout];
+    property <length> side-width: BrowserPanels.side-widths[layout];
+    // The lists panel stays beside the track list at every window width;
+    // only the footer's button hides it.
+    property <bool> lists-docked: !BrowserPanels.lists-hidden[layout];
+    // A track dragged to the right edge while the side panel is closed:
+    // open it, so the drop lands on Automix or the Sidelist.
+    callback side-wanted();
+    // Whether the side panel can open here (not over Now Playing).
+    in property <bool> side-offered: true;
+    property <bool> folders-available: !now-playing && !plugin-source &&
+        (instruments-source || (listing && (library-tab == 0 || folders.length > 0)))
+        // Hidden, the lists (or the Jam tree) don't take the keys.
+        && lists-docked;
+    property <bool> content-available: !now-playing &&
+        (instruments-source || (list.visible && !AlbumsUi.grid));
+    changed folders-available => { BrowserFocus.folders-available = folders-available; }
+    changed content-available => { BrowserFocus.content-available = content-available; }
+    init => {
+        BrowserFocus.folders-available = folders-available;
+        BrowserFocus.content-available = content-available;
+        SessionUi.shown = session-shown;
+    }
+    in property <[Folder]> folders;
+    in property <int> current-folder;
+    in property <[TrackRow]> rows;
+    in property <int> sort-column;
+    in property <bool> ascending;
+    in-out property <int> current-row <=> list.current;
+    out property <length> list-scroll-y: list.scroll-y;
+    public function show-list-at(row: int, offset: length, y: length) {
+        list.show-at(row, offset, y);
+    }
+    // The rows picked in the track list, for keyboard shortcuts.
+    out property <int> first-picked: list.first-picked;
+    out property <int> last-picked: list.last-picked;
+    // ⌘A in the track list, when it has the focus rather than the folders.
+    public function select-all() {
+        if BrowserFocus.pane == BrowserPane.content && !folders-focused && list.visible {
+            list.select-all();
+        }
+    }
+    in property <[SideRow]> side-rows;
+    in property <string> side-total;
+    in-out property <int> side-tab;
+    in property <string> folder-name;
+    in property <string> folder-duration;
+    in-out property <bool> folders-focused;
+    in property <bool> spotify-connected;
+    in property <string> spotify-user;
+    in property <string> spotify-status;
+    in-out property <string> spotify-client-id;
+    // Shown instead of a Spotify playlist's rows while it loads or fails.
+    in property <string> list-notice;
+    // A track in the list was picked, so the keys go back to the window's
+    // shortcuts (⌘A among them) from the side list or the search field.
+    public function focus-search() {
+        list.focus-search();
+    }
+    callback list-clicked();
+    callback select-source(source: int);
+    callback spotify-connect(client-id: string);
+    callback spotify-disconnect();
+    callback spotify-copy();
+    // Fetch the streaming service's playlists again.
+    callback spotify-refresh();
+    callback select-folder(index: int);
+    callback toggle-folder(index: int);
+    callback navigate-folders(direction: int);
+    callback sort(column: int);
+    callback search(text: string);
+    callback activate(row: int);
+    callback side-activate(row: int);
+    callback side-remove(first: int, last: int);
+    in property <bool> automix-on;
+    in property <string> automix-status;
+    // After an Order pick: what the list was put in order by, with Undo.
+    in-out property <string> automix-order-note;
+    in property <int> automix-length;
+    in property <int> automix-style;
+    // Played tracks go back to the end of the list instead of leaving it.
+    in property <bool> automix-repeat;
+    callback automix-set-repeat(bool);
+    callback automix-toggle();
+    callback automix-mix-now();
+    callback automix-skip();
+    callback automix-order(int);
+    callback automix-order-undo();
+    callback automix-set-length(index: int);
+    callback automix-set-style(index: int);
+    property <int> source <=> StoreUi.source;
+    property <int> library-tab;
+    // The app went back from the history to the library (the track menu's
+    // "Go to" lines).
+    property <bool> history-tab: LibraryEdit.history-tab;
+    changed history-tab => { library-tab = history-tab ? 1 : 0; }
+    property <[string]> source-names: ["Library", "Files", "Spotify", "TIDAL", "Apple Music", "Bandcamp", "Beatport", "OneLibrary", "SoundCloud", "Albums", "Recordings", "Mixcloud", "Jam"];
+    // Which sources the rail shows, by index; picked under its "...".
+    in-out property <[bool]> sources-shown: [true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+    callback source-shown-changed(source: int, on: bool);
+    in property <bool> side-visible: true;
+    // Player mode's Now Playing, in place of the sources, the lists and
+    // the track list; Up Next stays beside it.
+    in property <bool> now-playing;
+    // Square panels split by thin black lines.
+    spacing: 1px;
+    // Sources with a list of their own: the collection, Files, the stores,
+    // and Spotify once signed in.
+    property <bool> listing: source == 0 || source == 1 || source == 9 || source == 10 || (StoreUi.stores && source == 5) || (StoreUi.streaming && StoreUi.stream(source) && spotify-connected);
+    if !now-playing: SourceRail {
+        source <=> source;
+        shown <=> sources-shown;
+        picked(s) => {
+            // History lives under the collection: other sources open on
+            // their lists.
+            if s != 0 && library-tab == 1 {
+                library-tab = 0;
+                LibraryEdit.history-tab = false;
+                LibraryEdit.show-history(false);
+            }
+            select-source(s);
+        }
+        health-picked => {
+            library-tab = 0;
+            LibraryEdit.history-tab = false;
+            HealthUi.show(true);
+        }
+        shown-changed(s, on) => {
+            // Hiding Library Health while it shows goes back to the collection.
+            if !on && s == -1 && HealthUi.view {
+                HealthUi.show(false);
+            }
+            // Hiding the source on show goes back to the collection.
+            if !on && s == source {
+                source = 0;
+                select-source(0);
+            }
+            source-shown-changed(s, on);
+        }
+    }
+    // An add-on's source: its searches and results instead.
+    property <bool> plugin-source: source >= source-names.length;
+    property <int> plugin-index: source - source-names.length;
+    if plugin-source && !now-playing: SearchesPanel {
+        source-name: plugin-index < SourceUi.sources.length ? SourceUi.sources[plugin-index].name : "";
+    }
+    // The Jam source: its page over the tree and the list.
+    property <bool> instruments-source: source == 12;
+    // The Session deck (clips and mixer), likewise in the side panel's place:
+    // the Jam source always shows it.
+    property <bool> session-shown: instruments-source && !now-playing;
+    // Jam always has a Session: the last one, or a new one the first time.
+    changed session-shown => { SessionUi.shown = session-shown; if session-shown && !SessionUi.open && !SessionUi.loading { SessionUi.start-default(); } }
+    // Asked for (the Live Bar's chip for an instrument on no deck): the
+    // Jam source comes up.
+    property <int> panel-request: InstrumentsUi.panel-request;
+    changed panel-request => {
+        if source != 12 {
+            source = 12;
+            select-source(12);
+        }
+    }
+    // A Live set opened: the Jam source comes up, with its clips.
+    property <int> session-request: SessionUi.show-request;
+    changed session-request => {
+        if source != 12 {
+            source = 12;
+            select-source(12);
+        }
+    }
+    if !plugin-source && !instruments-source && !now-playing && lists-docked: Rectangle {
+        width: lists-width;
+        z: 2;
+        Rectangle {
+            x: 0;
+            width: lists-width;
+            height: parent.height;
+            clip: true;
+            FolderTree {
+                panel-width: lists-width;
+                height: parent.height;
+                folders: folders;
+                current: current-folder;
+                focused: folders-focused && BrowserFocus.pane != BrowserPane.sources;
+                source: source;
+                tab <=> library-tab;
+                spotify-connected: spotify-connected;
+                spotify-user: spotify-user;
+                spotify-status: spotify-status;
+                spotify-client-id <=> spotify-client-id;
+                select(i) => {
+                    folders-focused = true;
+                    select-folder(i);
+                }
+                toggle(i) => { toggle-folder(i); }
+                navigate(d) => { root.navigate-folders(d); }
+                took-focus => { root.folders-focused = true; }
+                spotify-connect(id) => { spotify-connect(id); }
+                spotify-disconnect => { spotify-disconnect(); }
+                spotify-refresh => { spotify-refresh(); }
+            }
+        }
+        // Its right edge drags it 200 to 360 px wide.
+        PanelEdge {
+            x: parent.width - 3px;
+            dragged(dx) => { BrowserPanels.lists-widths[layout] = clamp(lists-width + dx, 200px, 360px); }
+            released => { BrowserPanels.changed(); }
+        }
+    }
+    // The Library Health page, or the bar over one check's tracks.
+    property <bool> cleanup-page: source == 0 && (CleanupUi.open || CleanupUi.genres-open || ListsUi.open);
+    // Player's artist and album pages, over the list.
+    property <bool> page-open: KeepGoingUi.player && PageUi.kind != 0 && !now-playing && source == 0;
+    property <bool> health-page: source == 0 && HealthUi.overview && !cleanup-page;
+    property <bool> health-bar: source == 0 && HealthUi.check >= 0 && HealthUi.check < HealthUi.cards.length;
+    Rectangle {
+        horizontal-stretch: 1;
+        if health-bar: HealthBar {
+            y: 0;
+            card: HealthUi.cards[HealthUi.check];
+            listed: rows.length;
+        }
+        list := TrackList {
+            focused: !folders-focused && BrowserFocus.pane != BrowserPane.sources;
+            visible: !plugin-source && !instruments-source && !health-page && !cleanup-page && !(health-bar && HealthUi.reviewing) && !now-playing && !page-open;
+            y: health-bar ? (HealthUi.steps.length > 0 ? 167px : 105px) : 0;
+            width: 100%;
+            height: parent.height - self.y;
+            rows: listing ? rows : [];
+            results: StoreUi.stores && source == 5;
+            sort-column: sort-column;
+            ascending: ascending;
+            folder-name: listing ? folder-name : source-names[source];
+            duration: listing ? folder-duration : "";
+            empty-title: source == 0 ? "" : listing ? (list-notice != "" ? " " : "") : source-names[source];
+            empty-text: source >= 2 && source != 9 && source != 10 && source < 12 && !(StoreUi.streaming && StoreUi.stream(source)) && !(StoreUi.stores && source == 5) ? "Coming soon."
+                : StoreUi.stream(source) && !spotify-connected ? "Sign in on the left to see your playlists here."
+                : listing ? list-notice
+                : source-names[source] + " isn't connected yet.";
+            sort(c) => { sort(c); }
+            search(t) => { search(t); }
+            activate(r) => { activate(r); }
+            took-focus => {
+                folders-focused = false;
+                list-clicked();
+            }
+        }
+        if health-page: HealthPanel {
+            width: 100%;
+            height: 100%;
+        }
+        if health-bar && HealthUi.reviewing: ReviewCard {
+            y: list.y;
+            width: 100%;
+            height: parent.height - self.y;
+        }
+        if source == 0 && CleanupUi.open: CleanupPanel {
+            width: 100%;
+            height: 100%;
+        }
+        if source == 0 && CleanupUi.genres-open && !CleanupUi.open: GenrePanel {
+            width: 100%;
+            height: 100%;
+        }
+        if source == 0 && ListsUi.open && !CleanupUi.open: ListsPanel {
+            width: 100%;
+            height: 100%;
+        }
+        if FixNamesUi.open: FixNamesDialog {
+            width: 100%;
+            height: 100%;
+        }
+        if BuyUi.open: BuyDialog {
+            width: 100%;
+            height: 100%;
+        }
+        if plugin-source && SourceUi.setup.length > 0: SourceSetup {
+            width: 100%;
+            height: 100%;
+            source-name: plugin-index < SourceUi.sources.length ? SourceUi.sources[plugin-index].name : "";
+        }
+        if plugin-source && SourceUi.setup.length == 0: SourceResults {
+            width: 100%;
+            height: 100%;
+            hint: plugin-index < SourceUi.sources.length ? SourceUi.sources[plugin-index].hint : "";
+        }
+        // While a track is dragged and the side panel is closed, the right
+        // edge opens it: a lilac glow shows where.
+        if TrackDrag.active && !side-visible && side-offered: DropArea {
+            x: parent.width - self.width;
+            width: 48px;
+            height: 100%;
+            can-drop(e) => { TrackDrag.accepts(e.data) ? DragAction.copy : DragAction.none }
+            changed has-drag => {
+                if self.has-drag {
+                    side-wanted();
+                }
+            }
+            Rectangle {
+                background: @linear-gradient(90deg, Theme.accent.transparentize(1) 0%, Theme.accent.transparentize(0.75) 100%);
+            }
+            Rectangle {
+                x: parent.width - self.width;
+                width: 3px;
+                background: Theme.accent;
+            }
+        }
+        if instruments-source: InstrumentsPanel {
+            width: 100%;
+            height: 100%;
+            decks: LibraryEdit.decks;
+            tree: lists-docked;
+        }
+        if now-playing: NowPlayingView {
+            width: 100%;
+            height: 100%;
+        }
+        if page-open: PageView {
+            width: 100%;
+            height: 100%;
+        }
+    }
+    // Shown and hidden from the footer's right-hand button.
+    if side-visible && !session-shown: Rectangle {
+        width: side.width;
+        z: 2;
+        side := SidePanel {
+            panel-width: side-width;
+            x: 0px;
+            height: parent.height;
+            rows: side-rows;
+            total: side-total;
+            tab <=> side-tab;
+            activate(r) => { side-activate(r); }
+            remove(first, last) => { side-remove(first, last); }
+            automix-on: automix-on;
+            automix-status: automix-status;
+            automix-length: automix-length;
+            automix-style: automix-style;
+            automix-toggle => { automix-toggle(); }
+            automix-mix-now => { automix-mix-now(); }
+            automix-skip => { automix-skip(); }
+            automix-order(i) => { automix-order(i); }
+            automix-order-undo => { automix-order-undo(); }
+            automix-order-note <=> automix-order-note;
+            automix-set-length(i) => { automix-set-length(i); }
+            automix-set-style(i) => { automix-set-style(i); }
+            automix-repeat: automix-repeat;
+            automix-set-repeat(on) => { automix-set-repeat(on); }
+        }
+        // Its left edge drags it 280 to 480 px wide.
+        PanelEdge {
+            x: -3px;
+            dragged(dx) => { BrowserPanels.side-widths[layout] = clamp(side-width - dx, 280px, 480px); }
+            released => { BrowserPanels.changed(); }
+        }
+    }
+}

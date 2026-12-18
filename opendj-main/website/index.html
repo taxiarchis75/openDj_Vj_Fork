@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>openDJ · Free, open-source DJ software for macOS, Linux and Windows</title>
+  <meta name="description" content="openDJ is free, open-source DJ software for macOS, Windows and Linux, written in Rust. It grew out of Mixxx and plays your own music files, keeps your collection in shape, and works with over 200 controllers.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0e0d17">
+  <link rel="icon" href="favicon.ico" sizes="48x48">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta property="og:title" content="openDJ: the fast, modern, open-source DJ app">
+  <meta property="og:description" content="Designed for DJs who explore the edges of sound. Free for Mac, Windows and Linux.">
+  <meta property="og:image" content="https://opendj.app/assets/og.png?v=2">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:url" content="https://opendj.app/">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "openDJ",
+    "alternateName": "openDJ DJ software",
+    "description": "Free, open-source DJ software for macOS, Windows and Linux, with stems, automix, live instruments and support for over 200 DJ controllers.",
+    "applicationCategory": "MultimediaApplication",
+    "applicationSubCategory": "DJ software",
+    "operatingSystem": "macOS, Windows, Linux",
+    "url": "https://opendj.app/",
+    "downloadUrl": "https://opendj.app/download/",
+    "image": "https://opendj.app/assets/og.png?v=2",
+    "license": "https://www.gnu.org/licenses/gpl-2.0.html",
+    "isAccessibleForFree": true,
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+    "sameAs": ["https://github.com/openwave-studio/opendj", "https://discord.gg/Q628RYTCy"]
+  }
+  </script>
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="/style.css?v=202612051">
+  <link rel="stylesheet" href="/site.css?v=202612141">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="/" aria-label="openDJ home">
+      <img class="lockup" src="/assets/lockup.svg" alt="openDJ" width="163" height="30">
+    </a>
+    <nav class="nav-links" aria-label="Main" onclick="if(event.target.closest('a'))this.closest('.nav').classList.remove('open')">
+      <a href="/features/" data-nav="features">Features</a>
+      <a href="/gear/" data-nav="gear">Gear</a>
+      <a href="/docs/" data-nav="learn">Docs</a>
+      <a href="/make/" data-nav="make">Make</a>
+      <a href="/community/" data-nav="community">Community</a>
+    </nav>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a class="nav-icon nav-github" href="https://github.com/openwave-studio/opendj" title="Star openDJ on GitHub" aria-label="openDJ on GitHub"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span class="nav-stars" hidden><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg><span data-stars></span></span></a>
+    <a class="nav-icon nav-discord" href="https://discord.gg/Q628RYTCy" title="Join the Discord" aria-label="Join the Discord"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></a>
+    <a class="btn btn-primary btn-sm" href="/download/">Download</a>
+    <button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false" onclick="var n=this.closest('.nav'),o=n.classList.toggle('open');this.setAttribute('aria-expanded',o)"><span></span><span></span><span></span></button>
+  </div>
+  <script>
+  // The GitHub star count next to the top bar's GitHub link, cached for an hour.
+  (function () {
+    var KEY = "opendj-stars", el = document.querySelector("[data-stars]");
+    if (!el) return;
+    function show(n) { el.textContent = n.toLocaleString("en-US"); el.parentNode.hidden = false; }
+    try { var c = JSON.parse(localStorage.getItem(KEY) || "null"); if (c && Date.now() - c.t < 3600e3) return show(c.n); } catch (e) {}
+    fetch("https://api.github.com/repos/openwave-studio/opendj")
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+      .then(function (repo) { show(repo.stargazers_count); try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), n: repo.stargazers_count })); } catch (e) {} })
+      .catch(function () {});
+  })();
+  </script>
+</header>
+
+<main id="main">
+  <section class="hero-a" id="top">
+    <div class="wrap">
+      <p class="kicker">Free for Mac, Windows and Linux · <span data-version>macOS · Windows · Linux</span></p>
+      <h1>The fast, modern, <span class="nowrap">open-source</span> DJ app</h1>
+      <p class="lede">Designed for DJs who explore the edges of sound. Build immersive sets, layer live instruments, or lose yourself in the beat.</p>
+      <div class="btn-row hero-cta">
+        <a class="btn btn-primary" data-download-primary href="/download/">Download openDJ</a>
+        <a class="btn btn-community" href="https://discord.gg/Q628RYTCy"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Join the Discord</a>
+      </div>
+    </div>
+    <figure class="hero-shot"><img src="/assets/home/two-deck-pro.webp" width="2400" height="1318" alt="openDJ's 2-Deck Pro layout: two decks under their waveforms, with the library below."></figure>
+  </section>
+
+  <section class="sec" id="features">
+    <div class="wrap">
+      <div class="sec-head"><h2>Everything a set needs</h2><a href="/features/">All features →</a></div>
+      <div class="tile-grid cols-3">
+        <a class="shot-tile" href="/features/decks/"><img src="/assets/home/four-deck.webp" width="2400" height="1321" loading="lazy" alt=""><h3>Decks and mixing</h3><p>Two or four decks with sync, key lock, 16 hot cues, loops, slip and slicer, on clean GPU waveforms with phrase markers.</p></a>
+        <a class="shot-tile" href="/features/library/"><img src="/assets/home/collection-health.webp" width="2400" height="1328" loading="lazy" alt=""><h3>Library and Health</h3><p>Crates, playlists and smart lists. Health finds missing files, duplicates and bad tags, and every fix can be undone.</p></a>
+        <a class="shot-tile" href="/features/jam/"><img src="/assets/home/jam.webp" width="2400" height="1323" loading="lazy" alt=""><h3>Jam</h3><p>A tempo-synced Groove Box, plugin synths and hardware synths with scale, chord and arpeggiator modes, next to your decks.</p></a>
+      </div>
+      <div class="more-feats">
+        <div><h3><a href="/features/analysis/">Beat grids, keys and phrases</a></h3><p>Neural beat detection, key detection for harmonic mixing, and phrases for intros, builds, drops and outros.</p></div>
+        <div><h3><a href="/features/stems/">Stems</a></h3><p>Vocals, drums, bass and melody on load, with high-quality stems prepared in the background. All on your computer.</p></div>
+        <div><h3><a href="/features/effects/">Effects and plugins</a></h3><p>23 beat-locked effects, plus your own CLAP, VST3 and Audio Unit effects, each in a crash-safe helper.</p></div>
+        <div><h3><a href="/features/automix/">Automix and phone remote</a></h3><p>Beatmatched Automix that blends on phrases, and a phone remote over Wi-Fi.</p></div>
+        <div><h3><a href="/features/library/">Sources</a></h3><p>Your files, Plex, Navidrome and Jellyfin, plus browsing Spotify, TIDAL, Apple Music, SoundCloud and Mixcloud.</p></div>
+        <div><h3><a href="/features/sets/">Imports, recording and sync</a></h3><p>Imports from rekordbox, VirtualDJ, Traktor, djay and Mixxx. Record, stream to Icecast, Ableton Link, MIDI clock and OSC.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="band">
+        <div>
+          <p class="kicker">Gear</p>
+          <h2>Plug in and play</h2>
+          <p>Over 200 controllers load their mapping by themselves. Find yours, read its guide, or help test a Beta one.</p>
+          <div class="btn-row"><a class="btn btn-primary btn-sm" href="/gear/">Find your controller</a><a class="btn btn-ghost btn-sm" href="/gear/">Test a Beta controller</a></div>
+        </div>
+        <div class="gear-pics">
+          <img src="/gear/photos/pioneer-ddj-flx4.webp" loading="lazy" alt="Pioneer DDJ-FLX4">
+          <img src="/gear/photos/klark-teknik-anima.webp" loading="lazy" alt="Klark Teknik Anima">
+          <img src="/gear/photos/traktor-kontrol-s3.webp" loading="lazy" alt="Traktor Kontrol S3">
+          <img src="/gear/photos/pioneer-ddj-rev5.webp" loading="lazy" alt="Pioneer DDJ-REV5">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="sec-head"><h2>Make it yours</h2><a href="/make/">The Make guide →</a></div>
+      <div class="tile-grid cols-2">
+        <a class="box" href="/make/#customize"><span class="kicker" style="margin:0">Layouts · mappings · add-ons · skins</span><h3 style="font-size:22px">Customize openDJ</h3><p>From an accent colour and your own keyboard shortcuts to a controller mapping, an add-on or a skin, one step at a time.</p><span class="go">Start customizing →</span></a>
+        <a class="box" href="/make/#build"><span class="kicker" style="margin:0">Rust crates · controls · open source</span><h3 style="font-size:22px">Build your own DJ app</h3><p>Drive openDJ from your own tools, or take its parts (analysis, controllers, imports) and build something new.</p><span class="go">Start building →</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="questions">
+    <div class="wrap">
+      <div class="sec-head"><h2>Questions</h2><a href="/faq/">All questions →</a></div>
+      <div class="tile-grid cols-2">
+        <details class="qa" open><summary>Is openDJ really free?</summary><p>Yes. Every feature, with no subscription, no ads and no account. It's open source under the GPL, so it stays free.</p></details>
+        <details class="qa"><summary>Will my controller work?</summary><p>Over 200 controllers load their mapping by themselves. Look yours up on the <a href="/gear/">Gear page</a>, or map any MIDI device in the Controller Editor.</p></details>
+        <details class="qa"><summary>Can I bring my library?</summary><p>Yes. openDJ imports rekordbox, VirtualDJ, Traktor, djay and Mixxx libraries with cues and grids, without changing them.</p></details>
+        <details class="qa"><summary>Does it run on my computer?</summary><p>macOS 11 or newer (Apple Silicon and Intel), 64-bit Windows 10 and 11, and Linux with glibc 2.36 or newer (AppImage, .deb, .rpm).</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="band band-deep">
+        <div>
+          <p class="kicker">The open-source DJ hub</p>
+          <h2>Come say hi</h2>
+          <p>Chat on Discord, ask questions and share ideas in Discussions, test new builds as a Steward, and find other open-source DJ and music apps.</p>
+        </div>
+        <div class="hub-doors">
+          <a class="discord" href="https://discord.gg/Q628RYTCy">Join Discord<span>Chat, help, sets</span></a>
+          <a href="https://github.com/openwave-studio/opendj/discussions">Discussions<span>Questions and ideas</span></a>
+          <a href="/about/#stewards">Become a Steward<span>Test early builds</span></a>
+          <a href="/apps/">Open-source apps<span>DJ, DAW, synths</span></a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec page-end" id="help">
+    <div class="wrap">
+      <div class="sec-head"><h2>Help out</h2><a href="/community/">Community →</a></div>
+      <p class="sec-lede">Pick what you're good at, and say hi on Discord so others doing the same can find you.</p>
+      <div class="tile-grid cols-3">
+        <a class="box role" href="/about/#stewards"><h3>Test new builds</h3><p>Try nightlies and Beta controllers and report what breaks. Testers become openDJ Stewards.</p></a>
+        <a class="box role" href="/docs/dev/controller-mappings.html"><h3>Map a controller</h3><p>Make or fix a mapping and share it so others with the same gear can play.</p></a>
+        <a class="box role" href="https://github.com/openwave-studio/opendj/tree/main/website/docs"><h3>Write docs and tutorials</h3><p>Every docs page has an edit link. Short videos are welcome too.</p></a>
+        <a class="box role" href="https://discord.gg/Q628RYTCy"><h3>Translate</h3><p>Spanish and Portuguese first, when translations open.</p></a>
+        <a class="box role" href="https://github.com/openwave-studio/opendj/contribute"><h3>Write code</h3><p>Good first issues are labelled, and small focused pull requests merge fast.</p></a>
+        <a class="box role" href="https://buymeacoffee.com/opendj"><h3>Give back</h3><p>Support development, or tell a DJ friend about openDJ.</p></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <a class="brand" href="/"><img class="lockup" src="/assets/lockup.svg" alt="openDJ" width="152" height="28"></a>
+      <p>Free, open-source DJ software for macOS, Linux and Windows.</p>
+      <p class="made">Built with love in Oakland, CA by <a href="/about/">DJ Nahuel</a>.</p>
+    </div>
+    <div class="footer-col">
+      <h4>Product</h4>
+      <a href="/features/">Features</a>
+      <a href="/download/">Download</a>
+      <a href="/releases/">Release notes</a>
+      <a href="/gear/">Gear</a>
+    </div>
+    <div class="footer-col">
+      <h4>Docs</h4>
+      <a href="/docs/">Docs</a>
+      <a href="/tutorials/">Tutorials</a>
+      <a href="/faq/">Questions</a>
+      <a href="https://github.com/openwave-studio/opendj/issues/new/choose">Report a problem</a>
+    </div>
+    <div class="footer-col">
+      <h4>Make</h4>
+      <a href="/make/">Make it yours</a>
+      <a href="/apps/">Open-source apps</a>
+      <a href="/make/mapping-standard/">Mapping standard</a>
+      <a href="/credits/">Built on</a>
+      <a href="https://github.com/openwave-studio/opendj">Source code</a>
+      <a href="https://github.com/openwave-studio/opendj#building-from-source">Build from source</a>
+      <a href="https://github.com/openwave-studio/opendj/blob/main/LICENSE">Licence (GPL-2.0+)</a>
+    </div>
+    <div class="footer-col">
+      <h4>Community</h4>
+      <a href="https://discord.gg/Q628RYTCy">Discord</a>
+      <a href="https://github.com/openwave-studio/opendj/discussions">Discussions</a>
+      <a href="/community/">Help out</a>
+      <a href="/about/">About</a>
+      <a href="/story/">Our story</a>
+      <a href="https://buymeacoffee.com/opendj">Buy me a coffee</a>
+      <a href="/privacy/">Privacy</a>
+    </div>
+  </div>
+  <div class="wrap fine">
+    <p>openDJ is not affiliated with or endorsed by the Mixxx project. Ableton Link is a trademark of Ableton AG. VST is a trademark of Steinberg Media Technologies GmbH. Other names are trademarks of their owners.</p>
+  </div>
+</footer>
+
+<script src="/main.js?v=202612051" defer></script>
+</body>
+</html>

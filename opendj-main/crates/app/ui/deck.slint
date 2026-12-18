@@ -1,0 +1,369 @@
+// A deck: a header with cover, title,
+// overview and tempo, then from the outer side the tempo column, the pads,
+// the loop controls, and the jog with play and CUE under it beside the
+// mixer. Deck B is mirrored.
+// Large artwork, flat dark controls, white pointers.
+import { SkinPicture } from "skin_picture.slint";
+import { Icons } from "icons.slint";
+import { LibraryEdit, TrackDrag } from "library.slint";
+import { Theme } from "theme.slint";
+import { Controls, HoverTip, SyncButton, TipWatch } from "controls.slint";
+import { TourMark } from "tourmark.slint";
+import { RemixPanel } from "remix.slint";
+import { GuitarUi, InstrumentsUi } from "instruments.slint";
+import { SessionUi } from "session.slint";
+import { GrooveBox } from "deck_groove.slint";
+import { Header } from "deck_header.slint";
+import { GuitarRack, InstrumentRack, LivePanel } from "deck_instrument.slint";
+import { DeckParams } from "plugin_panel.slint";
+import { JogColumn } from "deck_jog.slint";
+import { LayoutStyle } from "layout_bands.slint";
+import { LooperPanel } from "deck_looper.slint";
+import { LoopUnit, PanelMenuItem, Pads, StemMixButtons } from "deck_pads.slint";
+import { DeckInfo, SmartCuesUi, StripColors } from "deck_state.slint";
+import { Pitch } from "deck_tempo.slint";
+import { GrooveTitle, InstrumentTitle, MixerTitle, RemixTitle } from "deck_titles.slint";
+export { EffectMenu, FxSlot } from "deck_fx.slint";
+export { Cover, Header, PhraseCounter } from "deck_header.slint";
+export { LiveStrip } from "deck_instrument.slint";
+export { GridModePicker, Jog } from "deck_jog.slint";
+export { HotcueCell, LoopSection, LoopStepper, PadCell, PadEffect, PadFxButton, Pads, StemPad, StemPadSpec, StepperPart } from "deck_pads.slint";
+export { BeatCount, BeatCounter, DeckClock, DeckClocks, DeckActions, DeckInfo, EffectList, FxGroup, FxRow, FxTag, GrooveGenre, GrooveKit, GrooveName, GrooveUi, PadsUi, PhraseBars, PhraseBlock, PhraseTip, PhraseView, SmartCuesUi, CueNames } from "deck_state.slint";
+export { KeyLockIcon, TempoPanelMenu, TempoRangeRow } from "deck_tempo.slint";
+export { PadTab, PlayButton } from "deck_widgets.slint";
+
+// A segment of the deck's flush bar: an icon or a dot, and a label that
+// goes once the bar is narrow.
+component BarSegment inherits Rectangle {
+    in property <string> icon;
+    // A drawn icon, in place of `icon`.
+    in property <image> glyph;
+    in property <bool> dot;
+    in property <string> text;
+    in property <bool> compact;
+    in property <bool> on;
+    callback clicked();
+    callback right-clicked();
+    background: on ? Theme.lit-fill : ta.pressed ? Theme.control-pressed : ta.has-hover ? Theme.pill-hover : transparent;
+    property <color> ink: on ? Theme.lilac-text : ta.has-hover ? Theme.text : Theme.text-dim;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 5px;
+        if dot: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 7px; height: 7px; border-radius: Theme.corner(3.5px); background: Theme.f-ef3e6e; }
+        }
+        if icon != "": Text { text: root.icon; color: root.ink; font-size: 12px; vertical-alignment: center; }
+        if root.glyph.width > 0: VerticalLayout {
+            alignment: center;
+            Image { source: root.glyph; width: 15px; height: 15px; colorize: root.ink; }
+        }
+        if !compact && root.text != "": Text { text: root.text; color: root.ink; font-size: 10.5px; font-weight: 600; vertical-alignment: center; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.right-clicked();
+            }
+        }
+    }
+    // Named only once its label has gone.
+    TipWatch { hovered: ta.has-hover; pressed: ta.pressed; title: root.compact ? root.text : ""; }
+}
+
+// The 2-Deck deck's bar along its foot, from the tempo column to the jog:
+// SYNC under the tempo fader, then under the pads, in the same order on
+// both decks: the Smart Cues icon (Hot cues only) under the pads' side
+// column, the space, the loop and Instrumental | Acapella. Segments keep
+// their widths; the space between them takes the rest, and labels go when
+// it runs out. Deck B's tempo column is on its right, so only SYNC moves.
+component DeckBar inherits Rectangle {
+    in property <int> deck;
+    in property <string> group;
+    in property <DeckInfo> info;
+    in property <color> tint;
+    in property <bool> mirrored;
+    in property <bool> hotcues;
+    // The tempo column's width, so SYNC sits under the fader.
+    in property <length> sync-w: 82px;
+    property <bool> compact: root.width < 410px;
+    // The Smart Cues key is square, as wide as the pads' side column
+    // (PadSideColumn) above it.
+    property <length> auto-w: 30px;
+    property <length> right-w: 136px + 1px + 73px;
+    // The part under the pads: from x0 to x1.
+    property <length> x0: mirrored ? 0px : root.sync-w + 1px;
+    property <length> x1: mirrored ? root.width - root.sync-w - 1px : root.width;
+    height: root.auto-w + 1px;
+    // Raised keys lit from above, the space between the two groups too:
+    // one bar along the deck's foot.
+    background: Theme.flat ? Theme.pad-fill-empty : @linear-gradient(180deg, Theme.pad-fill.brighter(0.12) 0%, Theme.pad-fill-empty 100%);
+    Rectangle { y: 1px; height: 1px; background: Theme.key-hi; }
+    Rectangle { y: 0px; height: 1px; background: Theme.key-bed; }
+    // SYNC under the tempo fader.
+    SyncButton {
+        x: mirrored ? root.width - root.sync-w : 0px;
+        y: 1px;
+        width: root.sync-w;
+        height: root.height - 1px;
+        group: group;
+        tint: tint;
+        font-size: 10.5px;
+        radius: 0px;
+        menu-right-aligned: mirrored;
+        tour-id: group + ",sync_enabled";
+    }
+    Rectangle { x: mirrored ? root.width - root.sync-w - 1px : root.sync-w; y: 1px; width: 1px; background: Theme.key-bed; }
+    // Smart Cues under the pads' side column.
+    if hotcues: BarSegment {
+        x: root.x0;
+        y: 1px;
+        width: root.auto-w;
+        height: root.height - 1px;
+        glyph: Icons.smart-cues;
+        // Icon only; the name is in the tooltip.
+        text: "Smart Cues";
+        compact: true;
+        on: SmartCuesUi.on;
+        clicked => { SmartCuesUi.toggle(); }
+        right-clicked => { bank-menu.show(); }
+    }
+    // Right-click the Smart Cues button: the shown bank's menu.
+    property <int> bank: Controls.value(Controls.resolve(group, "hotcue_page"), Controls.tick);
+    bank-menu := PopupWindow {
+        x: root.x0;
+        y: -4px * 24 - 12px;
+        width: 200px;
+        Rectangle {
+            background: Theme.panel-raised;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.s-00000080;
+        }
+        VerticalLayout {
+            padding: 4px;
+            PanelMenuItem { text: "Save Smart Cues"; picked => { SmartCuesUi.bank(deck, 0); } }
+            PanelMenuItem { text: "Fill empty pads"; picked => { SmartCuesUi.bank(deck, 1); } }
+            PanelMenuItem { text: "Sort bank " + (bank == 1 ? "B" : "A"); picked => { SmartCuesUi.bank(deck, 2); } }
+            PanelMenuItem { text: "Clear bank " + (bank == 1 ? "B" : "A"); picked => { SmartCuesUi.bank(deck, 3); } }
+        }
+    }
+    if hotcues: Rectangle { x: root.x0 + root.auto-w; y: 1px; width: 1px; background: Theme.key-bed; }
+    // The loop and the stem buttons at the pads' far end.
+    Rectangle { x: root.x1 - root.right-w - 1px; y: 1px; width: 1px; background: Theme.key-bed; }
+    LoopUnit {
+        x: root.x1 - root.right-w;
+        y: 1px;
+        height: root.height - 1px;
+        flat: true;
+        group: group;
+        info: info;
+    }
+    Rectangle { x: root.x1 - 74px; y: 1px; width: 1px; background: Theme.key-bed; }
+    StemMixButtons {
+        x: root.x1 - 73px;
+        y: 1px;
+        height: root.height - 1px;
+        flat: true;
+        deck: deck;
+    }
+}
+
+export component Deck inherits Rectangle {
+    // On screen now: a layout keeps its hidden decks (see InstrumentTitle).
+    in property <bool> shown: true;
+    // The beat counter and phase meter in a strip under the overview (2-Deck).
+    in property <bool> beat-strip: false;
+    in property <int> deck;
+    in property <DeckInfo> info;
+    in property <image> overview;
+    in property <bool> mirrored: false;
+    // Set from the renderer each frame, so the jog marker turns smoothly.
+    in property <angle> spin;
+    out property <length> overview-width: header.overview-width;
+    out property <length> overview-height: header.overview-height;
+    property <string> group: "[Channel" + (deck + 1) + "]";
+    property <color> tint: Theme.deck-color(deck);
+    property <bool> groove: Controls.value(Controls.resolve("[Groove" + (deck + 1) + "]", "enabled"), Controls.tick) > 0;
+    // The Groove Box's ⏏ goes with it, however it was unloaded: so does
+    // its tooltip.
+    changed groove => {
+        if !groove && HoverTip.title == "Unload deck" {
+            HoverTip.shown = false;
+        }
+    }
+    property <bool> looper: !info.loaded && Controls.value(Controls.resolve("[Looper" + (deck + 1) + "]", "enabled"), Controls.tick) > 0;
+    // The Remix deck plays another deck through its effects.
+    property <bool> remix: !info.loaded && Controls.value(Controls.resolve("[Remix" + (deck + 1) + "]", "enabled"), Controls.tick) > 0;
+    changed remix => {
+        if !remix && HoverTip.title == "Unload deck" {
+            HoverTip.shown = false;
+        }
+    }
+    property <int> live: info.loaded || groove || looper || remix ? 0 : InstrumentsUi.live(deck);
+    property <bool> mixer: live == InstrumentsUi.mixer-live;
+    // A Session track it plays on its own, with the Session open: its
+    // instrument shows on the same face as an instrument slot's.
+    property <bool> session-face: live == InstrumentsUi.session-track-live && deck < SessionUi.deck-faces.length && SessionUi.deck-faces[deck].track >= 0;
+    // The instrument slot the deck shows (0 for `[Instrument1]`), -1 none.
+    property <int> inst: session-face ? InstrumentsUi.session-slot(deck) : InstrumentsUi.slot-of(live);
+    property <bool> plugin: inst >= 0;
+    property <bool> plugin-ready: plugin && Controls.value(Controls.resolve(InstrumentsUi.group-of(inst), "input_configured"), Controls.tick) > 0;
+    // The Mixer deck shows the instrument's panel instead of its strips.
+    property <bool> mixer-keys: mixer && InstrumentsUi.mixer-view == 1 && InstrumentsUi.in-mixer("[Instrument1]", Controls.tick);
+    // Or its Groove Box's panel, while a channel plays it.
+    property <bool> mixer-groove-shown: mixer && InstrumentsUi.mixer-view == 2 && InstrumentsUi.mixer-groove;
+    // Files dragged in from Finder or a file manager (see TrackDrag.files-over).
+    property <bool> under-files: TrackDrag.files-x >= self.absolute-position.x && TrackDrag.files-x < self.absolute-position.x + self.width
+        && TrackDrag.files-y >= self.absolute-position.y && TrackDrag.files-y < self.absolute-position.y + self.height;
+    property <bool> files-here: TrackDrag.files-over && under-files;
+    property <int> files-dropped: TrackDrag.files-dropped;
+    changed files-dropped => {
+        if under-files && live > 0 {
+            InstrumentsUi.drop-art(deck, live, InstrumentsUi.instrument-on(live));
+        } else if under-files {
+            TrackDrag.drop-files(deck);
+        }
+    }
+
+    // Square panels split by thin black lines.
+    // flight every deck shows a faint outline; the one under the cursor lights up.
+    // First, so the sampler pads' own drop areas sit above it.
+    drop := DropArea {
+        can-drop(e) => { TrackDrag.accepts(e.data) || InstrumentsUi.item(e.data) >= 0 ? DragAction.copy : DragAction.none }
+        dropped(e) => {
+            if InstrumentsUi.item(e.data) >= 0 {
+                InstrumentsUi.drop(deck, InstrumentsUi.item(e.data));
+            } else {
+                TrackDrag.drop(deck, e.data);
+            }
+            TrackDrag.active = false;
+            InstrumentsUi.dragging = false;
+            DragAction.copy
+        }
+    }
+    VerticalLayout {
+        spacing: 1px;
+
+        // A Mixer deck gives the header's room to its strips: a slim title
+        // row instead.
+        header := Header { deck: deck; info: info; overview: overview; mirrored: mirrored; group: group; beat-strip: beat-strip; visible: !mixer && !plugin; height: mixer || plugin ? 0px : self.fixed-height; }
+        // An instrument plugin: a slim title too.
+        if plugin: InstrumentTitle { deck: deck; inst: root.inst; shown: root.shown; tint: StripColors.palette(InstrumentsUi.color-index(root.inst)); }
+        if mixer: MixerTitle { deck: deck; in-view: root.mixer-keys || root.mixer-groove-shown; view: root.mixer-groove-shown ? 2 : root.mixer-keys ? 1 : 0; }
+
+        Rectangle {
+            background: SkinPicture.panel;
+            vertical-stretch: 1;
+            // Outside in: the tempo column, the pads, the loop, and the jog
+            // with play and CUE under it beside the mixer. Deck B is the mirror image.
+            if mixer-groove-shown: GrooveBox { x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px; deck: deck; group: group; tint: tint; }
+            // An instrument plugin, ready: its rack.
+            // The guitar (first slot only): its tuner, pedalboard and scope.
+            if plugin && plugin-ready && inst == 0 && GuitarUi.playing(): GuitarRack { x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px; group: group; }
+            // ☰ › Map Macros (or OPEN on a Pd patch): the plugin's
+            // view in the rack's place.
+            property <bool> params: InstrumentsUi.panel-open && InstrumentsUi.panel-slot == root.inst;
+            if plugin && plugin-ready && !(inst == 0 && GuitarUi.playing()) && !params: InstrumentRack { inst: root.inst; x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px; group: group; }
+            if plugin && plugin-ready && !(inst == 0 && GuitarUi.playing()) && params: DeckParams { inst: root.inst; tint: StripColors.palette(InstrumentsUi.color-index(root.inst)); x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px; }
+            if live > 0 && !mixer-groove-shown && !(plugin && plugin-ready): LivePanel { x: mixer ? 4px : 8px; y: mixer ? 4px : 8px; width: parent.width - (mixer ? 8px : 16px); height: parent.height - (mixer ? 8px : 16px); live: mixer-keys ? 3 : live; titled: plugin; group: group; tint: tint; }
+            // The flush deck: the tempo column, the pad block and the bar
+            // under both, edge to edge with 1px lines; the jog with Play
+            // and CUE in its own section beside the mixer. 2-Deck always
+            // shows the pads (PADS is for 2-Deck Basic and 4-Deck). Two
+            // pad pages side by side once the deck is wide (about 900 px):
+            // the window's width, as the deck's own would feed back into
+            // its layout.
+            if !groove && !looper && !remix && live == 0: HorizontalLayout {
+                spacing: 0px;
+                if mirrored: VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 6px;
+                    JogColumn { vertical-stretch: 1; group: group; info: info; tint: tint; spin: spin; mirrored: true; }
+                }
+                if mirrored: Rectangle { width: 1px; background: Theme.key-bed; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 0px;
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 0px;
+                        if !mirrored && LayoutStyle.tempo == 0: VerticalLayout {
+                            width: 82px;
+                            padding-top: 7px;
+                            padding-bottom: 8px;
+                            alignment: stretch;
+                            HorizontalLayout { alignment: center; vertical-stretch: 1; Pitch { group: group; info: info; tint: tint; sync: false; } }
+                        }
+                        if !mirrored && LayoutStyle.tempo == 0: Rectangle { width: 1px; background: Theme.key-bed; }
+                        pads := Pads { deck: deck; group: group; info: info; flush: true; mirrored: mirrored; two: LibraryEdit.window-width >= 2000px; horizontal-stretch: 1; }
+                        if mirrored && LayoutStyle.tempo == 0: Rectangle { width: 1px; background: Theme.key-bed; }
+                        if mirrored && LayoutStyle.tempo == 0: VerticalLayout {
+                            width: 82px;
+                            padding-top: 7px;
+                            padding-bottom: 8px;
+                            HorizontalLayout { alignment: center; vertical-stretch: 1; Pitch { group: group; info: info; tint: tint; mirrored: true; sync: false; } }
+                        }
+                    }
+                    DeckBar { deck: deck; group: group; info: info; tint: tint; mirrored: mirrored; hotcues: pads.on-hotcues; }
+                }
+                if !mirrored: Rectangle { width: 1px; background: Theme.key-bed; }
+                if !mirrored: VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 6px;
+                    JogColumn { vertical-stretch: 1; group: group; info: info; tint: tint; spin: spin; }
+                }
+            }
+            // The header and the controls are split by the deck's own 1px
+            // line, as everything else is; the controls' top edge catches
+            // the light.
+            if !groove && !looper && !remix && live == 0: Rectangle { y: 0px; height: 1px; background: Theme.key-hi; }
+        }
+    }
+
+    // A Groove Box has no waveform or jog: it takes the whole deck under a
+    // slim title, as the Mixer's. Behind it, so the track header doesn't
+    // show through the line under the title: the app's background.
+    if groove || looper: Rectangle { background: Theme.background; }
+    if groove: VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 1px;
+        GrooveTitle { deck: deck; group: group; }
+        GrooveBox { vertical-stretch: 1; deck: deck; group: group; tint: tint; }
+    }
+
+    // So does the Looper.
+    if looper: VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 1px;
+        GrooveTitle { deck: deck; group: group; title: "LOOPER"; }
+        LooperPanel { vertical-stretch: 1; deck: deck; group: group; tint: tint; }
+    }
+
+    // So does the Remix deck.
+    if remix: VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 1px;
+        RemixTitle { deck: deck; }
+        RemixPanel { vertical-stretch: 1; deck: deck; }
+    }
+
+    // Drop target for tracks dragged from the browser. While any drag is in
+    if TrackDrag.active || InstrumentsUi.dragging || TrackDrag.files-over || drop.has-drag: Rectangle {
+        border-radius: Theme.radius + Theme.corner(2px);
+        border-width: drop.has-drag || files-here ? 3px : 2px;
+        border-color: drop.has-drag || files-here ? tint : tint.transparentize(0.55);
+        background: drop.has-drag || files-here ? tint.transparentize(0.9) : transparent;
+    }
+    // The tour points here to load a track: the header, where its title shows.
+    TourMark { id: group + ",load"; x: header.x; y: header.y; width: header.width; height: header.height; }
+}

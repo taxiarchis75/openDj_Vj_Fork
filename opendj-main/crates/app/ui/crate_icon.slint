@@ -1,0 +1,22 @@
+// A crate's icon, as the sidebar and the filter bar's Crates list draw it:
+// an open box with its slats, or the icon the DJ picked, in its color.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+
+export global CrateColors {
+    // Colors a crate can have, as the track menu offers for tracks: red,
+    // orange, yellow, green, cyan, blue, purple, pink.
+    out property <[color]> colors: [Theme.f-ff3b30, Theme.f-ff9500, Theme.f-ffcc00, Theme.f-34c759, Theme.f-5ac8fa, Theme.f-007aff, Theme.f-af52de, Theme.f-ff2d55];
+}
+
+export component CrateIcon inherits Image {
+    // 0 = crate, then star, heart, flame, bolt, moon, sun, leaf
+    // (LIST_ICONS in the library).
+    in property <int> icon;
+    // An index into CrateColors.colors; -1 for none.
+    in property <int> tint: -1;
+    width: 18px;
+    height: 18px;
+    source: icon == 1 ? Icons.list-star : icon == 2 ? Icons.list-heart : icon == 3 ? Icons.list-flame : icon == 4 ? Icons.list-bolt : icon == 5 ? Icons.list-moon : icon == 6 ? Icons.list-sun : icon == 7 ? Icons.list-leaf : Icons.list-crate;
+    colorize: tint >= 0 ? CrateColors.colors[tint] : Theme.text;
+}

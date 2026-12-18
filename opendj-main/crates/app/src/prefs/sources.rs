@@ -1,0 +1,243 @@
+//! Settings › Sources: where music comes from, and which sources the rail shows.
+
+use super::*;
+
+impl Prefs {
+    /// Settings › Sources: the cache every source shares, then each source
+    /// by kind with its status and In rail switch. The open source shows
+    /// its settings under it; a search (`all`) shows every source's.
+    pub(super) fn sources_page(&self, all: bool) -> Vec<PrefItem> {
+        let (used, each) = crate::sources::cache_usage();
+        let limit = settings::number(crate::sources::CACHE_GB, crate::sources::DEFAULT_CACHE_GB);
+        let limits: Vec<String> = SOURCES_CACHE_GB
+            .iter()
+            .map(|&gb| {
+                if gb == crate::sources::DEFAULT_CACHE_GB {
+                    format!("{gb} GB (default)")
+                } else {
+                    format!("{gb} GB")
+                }
+            })
+            .collect();
+        let mut cache_rows = vec![PrefItem {
+            choices: strings(&limits),
+            chosen: SOURCES_CACHE_GB
+                .iter()
+                .position(|&gb| gb == limit)
+                .unwrap_or(2) as i32,
+            ..item(
+                "sources_cache_gb",
+                MENU,
+                "Cache for played tracks",
+                &format!(
+                    "{} used by tracks played from your servers; the oldest go first. \
+                         Manage under Collection › Storage clears them.",
+                    if used == 0 {
+                        "Nothing".to_string()
+                    } else {
+                        size(used)
+                    },
+                ),
+            )
+        }];
+        if !self.sources_note.is_empty() {
+            cache_rows.push(item("", NOTE, "", &self.sources_note));
+        }
+        let rail = self.rail_shown();
+        let shown = |i: i32| rail.get(i as usize).copied().unwrap_or(true);
+        let place = |name: &str| {
+            self.rail_names
+                .iter()
+                .position(|n| n == name)
+                .map(|i| i as i32)
+        };
+        let open = |i: i32| all || self.open_source == Some(i);
+        let fold = |i: i32| if open(i) { "▾" } else { "▸" };
+        let row = |i: i32, title: &str, status: i32, detail: &str, arrow: &str| PrefItem {
+            on: shown(i),
+            chosen: status,
+            chosen2: source_icon(title),
+            value: title
+                .chars()
+                .next()
+                .map(String::from)
+                .unwrap_or_default()
+                .into(),
+            action: arrow.into(),
+            ..item(&format!("source:{i}"), SOURCE_ROW, title, detail)
+        };
+
+        let mut items = Vec::new();
+        // openDJ's own sources, then everything outside it, as in the
+        // rail's "..." menu.
+        items.push(item("", HEADING, "BUILT-IN", ""));
+        for name in ["Library", "Files", "Albums", "Recordings", "Jam"] {
+            if let Some(i) = place(name) {
+                items.push(row(i, name, 0, "", ""));
+            }
+        }
+        // Everything else in one section: the streaming services, the DJ's
+        // own servers, free music (the stores come later) and add-ons.
+        items.push(item("", HEADING, "STREAMING", ""));
+        if crate::browser::STREAMING_ENABLED {
+            for &(source, name, id) in crate::browser::STREAMS.iter() {
+                let signed_in = crate::spotify::Saved::load(&format!("{id}.json"))
+                    .is_some_and(|s| !s.refresh_token.is_empty());
+                let addon = self.behind_services.contains(&id);
+                let (status, detail) = if addon {
+                    (1, "Through its add-on".to_string())
+                } else if signed_in {
+                    (1, "Signed in".to_string())
+                } else {
+                    (0, "Not signed in".to_string())
+                };
+                // Nothing to open: the help sits behind ⓘ and Sign out on
+                // the row.
+                let help = if addon {
+                    format!(
+                        "An add-on signs in to {name} for you: sign in from {name} in the \
+                         rail. Your playlists and search show there, and a double-click, a \
+                         drag onto a deck or Download fetches a track into your Inbox."
+                    )
+                } else {
+                    format!(
+                        "Sign in from {name} in the rail. Its playlists show there, and \
+                         tracks also in your library can be played. {name} is browse only: \
+                         nothing downloads and nothing is cached."
+                    )
+                };
+                items.push(PrefItem {
+                    choices: strings(&[help]),
+                    choices2: if signed_in && !addon {
+                        strings(&["Sign out"])
+                    } else {
+                        Default::default()
+                    },
+                    ..row(source, name, status, &detail, "")
+                });
+            }
+        }
+
+        // Plugin sources, by kind: the DJ's own servers, built-in sources,
+        // then add-ons.
+        let builtin: Vec<&str> = opendj_plugins::builtin()
+            .iter()
+            .map(|p| p.manifest().id)
+            .collect();
+        let kind = |n: usize| {
+            if self.plugin_plays[n] {
+                0
+            } else if builtin.contains(&self.plugins[n].manifest().id) {
+                1
+            } else {
+                2
+            }
+        };
+        let mut addons = Vec::new();
+        for k in 0..3 {
+            let members: Vec<usize> = (0..self.plugins.len()).filter(|&n| kind(n) == k).collect();
+            if members.is_empty() {
+                continue;
+            }
+            // Servers and free music follow the streaming services; add-ons
+            // come last.
+            let items = if k == 2 { &mut addons } else { &mut items };
+            for n in members {
+                let plugin = &self.plugins[n];
+                let name = plugin.manifest().name;
+                let config = settings::plugin_config(plugin.manifest().id);
+                let set_up = !crate::sources::needs_setup(&plugin.settings(), &config);
+                let mut detail = if !set_up {
+                    "Not set up".to_string()
+                } else if self.plugin_plays[n] {
+                    "Set up".to_string()
+                } else {
+                    "Ready".to_string()
+                };
+                let cached = each
+                    .get(&crate::sources::cache_key(name))
+                    .copied()
+                    .unwrap_or(0);
+                if cached > 0 {
+                    detail.push_str(&format!(" · {} cached", size(cached)));
+                }
+                let folder = match config.get(DOWNLOAD_FOLDER).trim() {
+                    "" => crate::sources::default_download_folder(name),
+                    set => set.to_string(),
+                };
+                if plugin.settings().iter().any(|s| s.key == DOWNLOAD_FOLDER) {
+                    // A server's files reach the collection with Add to
+                    // Collection; other sources' with Download.
+                    let verb = if self.plugin_plays[n] {
+                        "adds to"
+                    } else {
+                        "downloads to"
+                    };
+                    detail.push_str(&format!(" · {verb} {folder}"));
+                }
+                match place(name) {
+                    Some(i) => {
+                        items.push(row(i, name, set_up as i32, &detail, fold(i)));
+                        if open(i) {
+                            items.extend(self.plugin_page(n));
+                        }
+                    }
+                    // Settings with no source in the rail: always open.
+                    None => {
+                        items.push(item("", HEADING, &name.to_uppercase(), ""));
+                        items.extend(self.plugin_page(n));
+                    }
+                }
+            }
+        }
+
+        items.extend(addons);
+        items.extend(cache_rows);
+        items
+    }
+
+    /// Whether each source shows in the rail, in the rail's order.
+    pub(super) fn rail_shown(&self) -> Vec<bool> {
+        self.app
+            .upgrade()
+            .map(|app| slint::Model::iter(&app.get_sources_shown()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Shows or hides source `i` in the rail, as its right-click menu does.
+    pub(super) fn set_rail_shown(&self, i: i32, on: bool) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        // The Library always shows.
+        if i == 0 && !on {
+            return;
+        }
+        let shown = app.get_sources_shown();
+        if i < 0 || i as usize >= slint::Model::row_count(&shown) {
+            return;
+        }
+        slint::Model::set_row_data(&shown, i as usize, on);
+        app.invoke_source_shown_changed(i, on);
+    }
+}
+
+/// A source's icon in the rail's numbering (SourceIcon), by its name; -1
+/// for one without its own, shown as its initial.
+fn source_icon(name: &str) -> i32 {
+    match name {
+        "Library" => 0,
+        "Files" => 1,
+        "Spotify" => 2,
+        "TIDAL" => 3,
+        "Apple Music" => 4,
+        "Bandcamp" => 5,
+        "Beatport" => 6,
+        "SoundCloud" => 8,
+        "Albums" => 9,
+        "Recordings" => 10,
+        "Mixcloud" => 11,
+        "Jam" => 12,
+        _ => -1,
+    }
+}

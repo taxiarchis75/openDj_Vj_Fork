@@ -1,0 +1,123 @@
+name: Build Windows (release)
+
+# Build-mirror CI: this repo is a snapshot of the Forgejo source repo,
+# pushed only so GitHub-hosted Windows runners can produce release exes.
+# Final packaging (bundle-windows.ps1 / Inno Setup) stays on the laptop.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  opendj:
+    name: opendj (release)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: opendj-main
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: MSVC dev environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: ASIO SDK
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "asio.zip"
+          Invoke-WebRequest -Uri "https://download.steinberg.net/sdk_downloads/ASIO-SDK_2.3.4_2025-10-15.zip" -OutFile $zip
+          $dir = Join-Path $env:GITHUB_WORKSPACE ".tools\asio_src"
+          Expand-Archive $zip -DestinationPath $dir -Force
+          $header = Get-ChildItem $dir -Recurse -Filter asiolist.h | Select-Object -First 1
+          if (-not $header) { throw "asiolist.h not found in ASIO zip" }
+          $root = (Split-Path (Split-Path (Split-Path $header.FullName)))  # ...\host\pc\asiolist.h -> SDK root
+          $dest = Join-Path $env:GITHUB_WORKSPACE ".tools\asio_sdk"
+          Copy-Item $root $dest -Recurse -Force
+          "CPAL_ASIO_DIR=$dest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $inc = if ($env:INCLUDE) { "$env:INCLUDE;$dest" } else { $dest }
+          "INCLUDE=$inc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "ASIO SDK at $dest"
+
+      - name: Strawberry Perl (for vendored OpenSSL build)
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "strawberry.zip"
+          Invoke-WebRequest -Uri "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54221_64bit/strawberry-perl-5.42.2.1-64bit-portable.zip" -OutFile $zip
+          $dir = Join-Path $env:GITHUB_WORKSPACE ".tools\strawberry"
+          Expand-Archive $zip -DestinationPath $dir -Force
+          $exe = Get-ChildItem $dir -Recurse -Filter perl.exe | Select-Object -First 1
+          if (-not $exe) { throw "perl.exe not found in Strawberry zip" }
+          (Split-Path $exe.FullName) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & $exe.FullName --version | Select-Object -First 2
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            opendj-main -> opendj-main/target
+
+      - name: Build (release)
+        shell: pwsh
+        env:
+          RUST_MIN_STACK: "268435456"
+          CARGO_INCREMENTAL: "false"
+        # opendj-ui at opt-level 1: the generated Slint UI crate gains ~nothing
+        # from opt3 but is the crate that OOMs on small machines.
+        run: cargo build --release -p opendj -p opendj-plugin-host -p opendj-studio --config "profile.release.package.opendj-ui.opt-level=1"
+
+      - name: Upload exes
+        uses: actions/upload-artifact@v4
+        with:
+          name: opendj-release
+          path: |
+            opendj-main/target/release/opendj.exe
+            opendj-main/target/release/opendj-plugin-host.exe
+            opendj-main/target/release/opendj-studio.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  openvj:
+    name: openvj (release)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: openvj-main/openvj-main
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: MSVC dev environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            openvj-main/openvj-main -> openvj-main/openvj-main/target
+
+      - name: Build (release)
+        shell: pwsh
+        env:
+          RUST_MIN_STACK: "268435456"
+          CARGO_INCREMENTAL: "false"
+        # package is openvj-app; the produced binary is openvj.exe
+        run: cargo build --release -p openvj-app
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvj-release
+          path: openvj-main/openvj-main/target/release/openvj.exe
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "binaries": the app, its plugin
+     helper and openDJ Studio, signed before they go into the portable zip and the setup.
+     The GitHub artifact the release workflow uploads is a zip with these
+     files at its root. Paste this into the SignPath project (slug opendj)
+     as the artifact configuration with slug "binaries". -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="opendj.exe">
+      <authenticode-sign/>
+    </pe-file>
+    <pe-file path="opendj-plugin-host.exe">
+      <authenticode-sign/>
+    </pe-file>
+    <pe-file path="opendj-studio.exe">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

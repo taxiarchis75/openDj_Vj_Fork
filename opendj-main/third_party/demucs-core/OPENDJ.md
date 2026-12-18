@@ -1,0 +1,22 @@
+# demucs-core, vendored for openDJ
+
+This is the `demucs-core` crate from [demucs-rs](https://github.com/nikhilunni/demucs-rs)
+(Apache-2.0, see LICENSE) at commit `805d6f72ede20282832ac78c634e8767716c0b21`: a
+Rust port of Meta's HTDemucs v4 on [burn](https://burn.dev), which runs on Metal,
+Vulkan or the CPU. openDJ's `crates/separation` uses it for high-quality stems.
+
+It is not published on crates.io, and the workspace's cargo-deny rules allow no
+git dependencies, so it lives here. In `Cargo.toml`, a licence and
+description field were added and the dev-dependencies (for its tests, which
+are left out) were removed.
+
+In `src/lib.rs`, openDJ also added `Demucs::separate_segment` and the
+`CHUNK_STRIDE` constant, and made `triangular_window` public, so the app can
+separate a long track's chunks in its own order (from the play position
+outwards) and blend them exactly as `separate` does.
+
+To run the network outside burn (Core ML on Macs), openDJ also split
+`HTDemucs::forward` into normalizing, `forward_normalized` and
+denormalizing, and added `separate_segment_with` (the spectrograms and
+normalizing on plain arrays around any network), `Demucs::run_network`,
+`segment_frames` and the `Network` type.

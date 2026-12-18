@@ -1,0 +1,1600 @@
+// openDJ for tablets (iPad first): two decks, a folder of tracks and a
+// controller, in the desktop app's look: its theme, fonts, logo, buttons
+// and waveform colours (see crates/app/ui). Landscape, touch first.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../../app/ui/theme.slint";
+// The desktop's control-bound parts: they read and press engine controls
+// by name through `Controls`, which main.rs binds to the engine.
+import { Controls, ControlFader, SyncButton } from "../../app/ui/controls.slint";
+import { BeatCount, DeckInfo, EffectList, HotcueCell, KeyLockIcon, PadCell, PadEffect, PadFxButton, PadTab, PhraseCounter, StemPad, StemPadSpec, StepperPart } from "../../app/ui/deck.slint";
+import { FxChoice, FxPanel, Segments } from "panels.slint";
+import { SynthPanel } from "synth.slint";
+import { Mixer } from "../../app/ui/mixer.slint";
+import { TabletLibrary } from "library.slint";
+import { ColumnUi, Folder, HealthUi, LibraryEdit, RailOrder, SideRow, SideTabs, TrackRow } from "../../app/ui/library_state.slint";
+
+export { Controls, EffectList, FxChoice, LibraryEdit, ColumnUi, SideTabs, RailOrder, HealthUi, FilterUi }
+import { FilterUi } from "../../app/ui/filters.slint";
+
+export struct DeckView {
+    loaded: bool,
+    title: string,
+    artist: string,
+    bpm: string,
+    key: string,
+    elapsed: string,
+    remaining: string,
+    playing: bool,
+    cue-lit: bool,
+    // Album art, or none for a tile with the artist's initials.
+    cover: image,
+    has-cover: bool,
+    initials: string,
+    // The whole track, drawn once it is analysed.
+    overview: image,
+    // Where the deck is, 0 to 1.
+    playhead: float,
+    // Seconds around the play position, drawn every frame.
+    wave: image,
+    // The tempo against the track's own, "+1.2%".
+    tempo: string,
+    // The loop length the loop unit sets, "4".
+    loop-size: string,
+    // The beat and phrase counter in the header.
+    count: BeatCount,
+    // The track's stems, as the desktop's deck has them (only `loaded` and
+    // the stem fields are filled in).
+    info: DeckInfo,
+}
+
+// A flat dark button with a thin border, as the desktop's ControlButton:
+// lit, its label and border take the tint.
+component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> lit;
+    in property <color> tint: Theme.accent;
+    in property <length> font-size: 15px;
+    callback down();
+    callback up();
+    min-height: 44px;
+    min-width: 64px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius;
+    border-width: root.lit ? 2px : 1px;
+    border-color: root.lit ? root.tint : Theme.border;
+    background: touch.pressed ? Theme.control-pressed : Theme.control;
+    Text {
+        text: root.text;
+        color: root.lit ? root.tint : Theme.text;
+        font-size: root.font-size;
+        font-weight: 600;
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.down();
+            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                root.up();
+            }
+        }
+    }
+}
+
+// Play and pause in one button showing ▶, outlined and drawn in the deck
+// colour while playing, as the desktop's PlayButton.
+component PlayButton inherits Rectangle {
+    in property <bool> playing;
+    in property <color> tint;
+    callback toggle();
+    min-height: 44px;
+    width: 76px;
+    border-radius: Theme.radius;
+    border-width: root.playing ? 2px : 1px;
+    border-color: root.playing ? root.tint : Theme.border;
+    background: touch.pressed ? Theme.control-pressed : Theme.control;
+    Path {
+        width: 18px;
+        height: 20px;
+        viewbox-width: 16;
+        viewbox-height: 18;
+        fill: root.playing ? root.tint : Theme.text;
+        commands: "M 1 1 L 15 9 L 1 17 Z";
+    }
+    touch := TouchArea {
+        clicked => {
+            root.toggle();
+        }
+    }
+}
+
+// The loop unit, as the desktop's in the deck's bottom bar but sized for
+// fingers: IN on the nearest beat (lit while the loop's end is open), OUT
+// closes the loop (lilac while looping), then ‹ the length › with a press
+// on the length to loop that many beats or stop.
+component LoopBar inherits Rectangle {
+    in property <string> group;
+    in property <string> size;
+    property <bool> pending: Controls.value(Controls.resolve(group, "loop_in_pending"), Controls.tick) > 0;
+    property <bool> looping: Controls.value(Controls.resolve(group, "loop_enabled"), Controls.tick) > 0;
+    border-radius: Theme.radius;
+    background: Theme.control;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+    HorizontalLayout {
+        StepperPart { width: 44px; index: Controls.resolve(group, "loop_in"); text: "IN"; font-size: 13px; fill: pending ? Theme.pill-hover : transparent; label-color: pending ? Theme.text : Theme.text-dim; }
+        Rectangle { width: 1px; background: Theme.border; }
+        StepperPart { width: 44px; index: Controls.resolve(group, "loop_out"); text: "OUT"; font-size: 13px; fill: looping ? Theme.lit-fill : transparent; label-color: looping ? Theme.lilac-text : Theme.text-dim; }
+        Rectangle { width: 1px; background: Theme.border; }
+        StepperPart { width: 40px; index: Controls.resolve(group, "loop_halve"); text: "‹"; font-size: 20px; label-color: Theme.text-dim; }
+        StepperPart { horizontal-stretch: 1; min-width: 40px; index: Controls.resolve(group, "beatloop_activate"); text: root.size; font-size: 15px; label-color: looping ? Theme.loop : Theme.text; }
+        StepperPart { width: 40px; index: Controls.resolve(group, "loop_double"); text: "›"; font-size: 20px; label-color: Theme.text-dim; }
+    }
+}
+
+// The tempo column on the deck's outer side, as the desktop 2-Deck's: the
+// tempo and key lock over the tempo fader.
+component TempoColumn inherits Rectangle {
+    in property <string> group;
+    in property <string> tempo;
+    in property <color> tint;
+    property <int> keylock-index: Controls.resolve(group, "keylock");
+    property <bool> keylock: Controls.value(keylock-index, Controls.tick) > 0;
+    width: 72px;
+    VerticalLayout {
+        spacing: 2px;
+        // The tempo, and key lock's padlock beside it; a tap anywhere on
+        // the two switches key lock.
+        Rectangle {
+            height: 30px;
+            border-radius: Theme.radius;
+            background: lock-touch.pressed ? Theme.control-pressed : transparent;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 5px;
+                Text {
+                    text: root.tempo;
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    KeyLockIcon {
+                        group: root.group;
+                    }
+                }
+            }
+            lock-touch := TouchArea {
+                clicked => {
+                    Controls.toggle(root.keylock-index);
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            ControlFader {
+                x: (parent.width - self.width) / 2;
+                width: 48px;
+                height: parent.height;
+                group: root.group;
+                key: "rate";
+                center-mark: true;
+                ticks: 9;
+                tint: root.tint;
+                look: 1;
+                lit-track: false;
+                glowing: root.keylock;
+            }
+        }
+    }
+}
+
+// The pads in the desktop 2-Deck's flush block: tabs over the columns,
+// pads edge to edge with the block's lines between, and for hot cues the
+// A/B bank keys on the inner side (cues 1-8 and 9-16).
+component PadBlock inherits Rectangle {
+    in property <string> group;
+    in property <color> tint;
+    in property <bool> mirrored;
+    in-out property <int> tab;
+    in-out property <int> bank;
+    // Beat loops by size, as on the DDJ-FLX4's BEAT LOOP pads.
+    property <[string]> loops: ["0.25", "0.5", "1", "2", "4", "8", "16", "32"];
+    property <[string]> loop-names: ["1/4", "1/2", "1", "2", "4", "8", "16", "32"];
+    property <[string]> rolls: ["0.0625", "0.125", "0.25", "0.5", "1", "2", "4", "8"];
+    property <[string]> roll-names: ["1/16", "1/8", "1/4", "1/2", "1", "2", "4", "8"];
+    // The desktop's Pad FX 1 page.
+    property <[PadEffect]> pad-fx: [
+        { effect: 1, meta: 0.6, text: "Echo" },
+        { effect: 2, meta: 0.7, text: "Reverb" },
+        { effect: 3, meta: 0.2, text: "Low pass" },
+        { effect: 3, meta: 0.8, text: "High pass" },
+        { effect: 4, meta: 0.7, text: "Flanger" },
+        { effect: 6, meta: 0.7, text: "Phaser" },
+        { effect: 5, meta: 0.7, text: "Crush" },
+        { effect: 1, meta: 1.0, text: "Echo max" },
+    ];
+    // The desktop's Stems page: the four stems, then Acapella,
+    // Instrumental and the two echo outs.
+    property <[StemPadSpec]> stem-pads: [
+        { stem: 4, text: "Vocals", tint: Theme.stem-vocal },
+        { stem: 3, text: "Melody", tint: Theme.stem-instru },
+        { stem: 2, text: "Bass", tint: Theme.stem-bass },
+        { stem: 1, text: "Drums", tint: Theme.stem-kick },
+        { stem: 0, text: "Acapella", tint: Theme.n-a9aaab },
+        { stem: -1, text: "Instrumental", tint: Theme.n-a9aaab },
+        { stem: -3, text: "Vocal echo", tint: Theme.stem-vocal },
+        { stem: -4, text: "Drum echo", tint: Theme.stem-kick },
+    ];
+    in property <DeckInfo> info;
+    callback make-hq();
+    // The deck, from 0, for the Pad FX unit.
+    property <int> deck: root.group == "[Channel2]" ? 1 : 0;
+    background: Theme.key-bed;
+    HorizontalLayout {
+        spacing: 1px;
+        if root.mirrored: VerticalLayout {
+            width: 36px;
+            spacing: 1px;
+            Rectangle { height: 30px; }
+            for b in 2: Rectangle {
+                vertical-stretch: 1;
+                property <bool> on: root.tab == 0 && root.bank == b;
+                // On the Stems page, the top cell is high-quality stems:
+                // lilac once playing, a tap to make them.
+                property <bool> hq-cell: root.tab == 5 && b == 0;
+                background: on ? Theme.pad-fill-lit : bank-touch.pressed ? Theme.control-pressed : Theme.pad-fill-empty;
+                Text {
+                    text: root.tab == 0 ? (b == 0 ? "A" : "B")
+                        : !parent.hq-cell ? ""
+                        : root.info.stem-preparing && root.info.stem-progress >= 0 ? Math.round(root.info.stem-progress * 100) + "%"
+                        : root.info.stem-preparing ? "HQ…"
+                        : root.info.stem-hq ? "HQ" : root.info.can-prepare-hq ? "+ HQ" : "";
+                    color: parent.on ? Theme.text : parent.hq-cell && root.info.stem-hq ? Theme.lilac-text : Theme.text-dim;
+                    font-size: parent.hq-cell ? 11px : 14px;
+                    font-weight: 700;
+                }
+                bank-touch := TouchArea {
+                    clicked => {
+                        if root.tab == 0 {
+                            root.bank = b;
+                        } else if parent.hq-cell && root.info.can-prepare-hq {
+                            root.make-hq();
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 0px;
+            HorizontalLayout {
+                height: 30px;
+                spacing: 1px;
+                for name[t] in ["Cues", "Loop", "Jump", "Roll", "Pad FX", "Stems"]: PadTab {
+                    height: 30px;
+                    horizontal-stretch: 1;
+                    flush: true;
+                    text: name;
+                    on: root.tab == t;
+                    clicked => {
+                        root.tab = t;
+                    }
+                }
+            }
+            for row in [0, 1]: HorizontalLayout {
+                spacing: 1px;
+                vertical-stretch: 1;
+                padding-top: row == 0 ? 0px : 1px;
+                if root.tab == 0: HorizontalLayout {
+                    spacing: 1px;
+                    for i in 4: HotcueCell {
+                        horizontal-stretch: 1;
+                        flush: true;
+                        group: root.group;
+                        number: root.bank * 8 + row * 4 + i + 1;
+                        tint: Theme.hotcues[root.bank * 8 + row * 4 + i];
+                    }
+                }
+                if root.tab == 1: HorizontalLayout {
+                    spacing: 1px;
+                    for i in 4: PadCell {
+                        horizontal-stretch: 1;
+                        flush: true;
+                        group: root.group;
+                        key: "beatloop_" + root.loops[row * 4 + i] + "_toggle";
+                        light-key: "beatloop_" + root.loops[row * 4 + i] + "_enabled";
+                        text: root.loop-names[row * 4 + i];
+                        tint: root.tint;
+                    }
+                }
+                // 4, 8, 16 and 32 beats back and forth.
+                if root.tab == 2: HorizontalLayout {
+                    spacing: 1px;
+                    for i in 4: PadCell {
+                        horizontal-stretch: 1;
+                        flush: true;
+                        group: root.group;
+                        property <int> size: [4, 8, 16, 32][row * 2 + floor(i / 2)];
+                        key: "beatjump_" + size + (mod(i, 2) == 0 ? "_backward" : "_forward");
+                        text: mod(i, 2) == 0 ? "‹ " + size : size + " ›";
+                        tint: root.tint;
+                    }
+                }
+                if root.tab == 3: HorizontalLayout {
+                    spacing: 1px;
+                    for i in 4: PadCell {
+                        horizontal-stretch: 1;
+                        flush: true;
+                        group: root.group;
+                        key: "beatlooproll_" + root.rolls[row * 4 + i] + "_activate";
+                        text: root.roll-names[row * 4 + i];
+                        tint: root.tint;
+                    }
+                }
+                if root.tab == 5: HorizontalLayout {
+                    spacing: 1px;
+                    for i in 4: StemPad {
+                        horizontal-stretch: 1;
+                        flush: true;
+                        deck: root.deck;
+                        info: root.info;
+                        stem: root.stem-pads[row * 4 + i].stem;
+                        text: root.stem-pads[row * 4 + i].text;
+                        show-quality: row == 0 && i == 3;
+                        tint: root.stem-pads[row * 4 + i].stem > 0 && root.stem-pads[row * 4 + i].stem <= root.info.stem-colors.length
+                            ? root.info.stem-colors[root.stem-pads[row * 4 + i].stem - 1] : root.stem-pads[row * 4 + i].tint;
+                    }
+                }
+                // Pad FX: an effect while the pad is held, as the desktop's
+                // Pad FX 1 page.
+                if root.tab == 4: HorizontalLayout {
+                    spacing: 1px;
+                    for i in 4: PadFxButton {
+                        horizontal-stretch: 1;
+                        flush: true;
+                        deck: root.deck;
+                        fx: root.pad-fx[row * 4 + i];
+                        tint: root.tint;
+                    }
+                }
+            }
+        }
+        if !root.mirrored: VerticalLayout {
+            width: 36px;
+            spacing: 1px;
+            Rectangle { height: 30px; }
+            for b in 2: Rectangle {
+                vertical-stretch: 1;
+                property <bool> on: root.tab == 0 && root.bank == b;
+                // On the Stems page, the top cell is high-quality stems:
+                // lilac once playing, a tap to make them.
+                property <bool> hq-cell: root.tab == 5 && b == 0;
+                background: on ? Theme.pad-fill-lit : bank-touch-b.pressed ? Theme.control-pressed : Theme.pad-fill-empty;
+                Text {
+                    text: root.tab == 0 ? (b == 0 ? "A" : "B")
+                        : !parent.hq-cell ? ""
+                        : root.info.stem-preparing && root.info.stem-progress >= 0 ? Math.round(root.info.stem-progress * 100) + "%"
+                        : root.info.stem-preparing ? "HQ…"
+                        : root.info.stem-hq ? "HQ" : root.info.can-prepare-hq ? "+ HQ" : "";
+                    color: parent.on ? Theme.text : parent.hq-cell && root.info.stem-hq ? Theme.lilac-text : Theme.text-dim;
+                    font-size: parent.hq-cell ? 11px : 14px;
+                    font-weight: 700;
+                }
+                bank-touch-b := TouchArea {
+                    clicked => {
+                        if root.tab == 0 {
+                            root.bank = b;
+                        } else if parent.hq-cell && root.info.can-prepare-hq {
+                            root.make-hq();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One deck, laid out as the desktop 2-Deck's: the header (cover, title,
+// phrase counter, time, tempo and key), the whole track, the tempo column
+// and the pads, and the bottom bar (play, cue, loop, sync, headphones).
+// Deck B mirrors deck A: its tempo, play and cue on the far side.
+component DeckPanel inherits Rectangle {
+    in property <DeckView> deck;
+    in property <string> group;
+    in property <color> tint;
+    in property <bool> mirrored;
+    callback play();
+    callback cue(bool);
+    callback seek(float);
+    callback make-hq();
+    // The open pad page and hot cue bank.
+    property <int> tab;
+    property <int> bank;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 10px;
+            height: 50px;
+            // Cover art, or the artist's initials on the deck's colour.
+            Rectangle {
+                width: 50px;
+                border-radius: 4px;
+                clip: true;
+                background: root.deck.loaded ? @linear-gradient(135deg, root.tint, root.tint.darker(0.6)) : Theme.well;
+                Text {
+                    text: root.deck.initials;
+                    color: #ffffff;
+                    font-size: 20px;
+                    font-weight: 700;
+                    visible: root.deck.loaded && !root.deck.has-cover;
+                }
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.deck.cover;
+                    image-fit: cover;
+                    visible: root.deck.loaded && root.deck.has-cover;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.deck.loaded ? root.deck.title : "Pick a track below, then Load";
+                    color: root.deck.loaded ? Theme.text : Theme.text-dim;
+                    font-size: 17px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.deck.artist;
+                    color: Theme.text-dim;
+                    font-size: 14px;
+                    overflow: elide;
+                }
+            }
+            if root.deck.count.shown: PhraseCounter {
+                count: root.deck.count;
+                tint: root.tint;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                Text {
+                    text: root.deck.remaining;
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 600;
+                    horizontal-alignment: right;
+                }
+                Text {
+                    text: root.deck.elapsed;
+                    color: Theme.text-dim;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                min-width: 52px;
+                Text {
+                    text: root.deck.bpm;
+                    color: Theme.text;
+                    font-size: 20px;
+                    font-weight: 600;
+                    horizontal-alignment: right;
+                }
+                Text {
+                    text: root.deck.key;
+                    color: Theme.key;
+                    font-size: 13px;
+                    font-weight: 600;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+        // The whole track; a tap jumps there.
+        Rectangle {
+            height: 36px;
+            background: Theme.wave-well;
+            clip: true;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.deck.overview;
+                image-fit: fill;
+            }
+            // Played so far, dimmed.
+            Rectangle {
+                width: parent.width * root.deck.playhead;
+                x: 0;
+                background: #00000066;
+                visible: root.deck.loaded;
+            }
+            Rectangle {
+                x: parent.width * root.deck.playhead - 1px;
+                width: 2px;
+                background: #ffffff;
+                visible: root.deck.loaded;
+            }
+            TouchArea {
+                clicked => {
+                    if (root.deck.loaded) {
+                        root.seek(self.mouse-x / self.width);
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+            if !root.mirrored: TempoColumn {
+                group: root.group;
+                tempo: root.deck.tempo;
+                tint: root.tint;
+            }
+            PadBlock {
+                horizontal-stretch: 1;
+                group: root.group;
+                tint: root.tint;
+                mirrored: root.mirrored;
+                tab <=> root.tab;
+                bank <=> root.bank;
+                info: root.deck.info;
+                make-hq => {
+                    root.make-hq();
+                }
+            }
+            if root.mirrored: TempoColumn {
+                group: root.group;
+                tempo: root.deck.tempo;
+                tint: root.tint;
+            }
+        }
+        HorizontalLayout {
+            height: 48px;
+            spacing: 8px;
+            if !root.mirrored: PlayButton {
+                playing: root.deck.playing;
+                tint: root.tint;
+                toggle => {
+                    root.play();
+                }
+            }
+            if !root.mirrored: Button {
+                width: 64px;
+                text: "CUE";
+                lit: root.deck.cue-lit;
+                tint: Theme.cue;
+                down => {
+                    root.cue(true);
+                }
+                up => {
+                    root.cue(false);
+                }
+            }
+            if root.mirrored: SyncButton {
+                width: 64px;
+                group: root.group;
+                font-size: 13px;
+                radius: Theme.radius;
+            }
+            LoopBar {
+                horizontal-stretch: 1;
+                group: root.group;
+                size: root.deck.loop-size;
+            }
+            if !root.mirrored: SyncButton {
+                width: 64px;
+                group: root.group;
+                font-size: 13px;
+                radius: Theme.radius;
+            }
+            if root.mirrored: Button {
+                width: 64px;
+                text: "CUE";
+                lit: root.deck.cue-lit;
+                tint: Theme.cue;
+                down => {
+                    root.cue(true);
+                }
+                up => {
+                    root.cue(false);
+                }
+            }
+            if root.mirrored: PlayButton {
+                playing: root.deck.playing;
+                tint: root.tint;
+                toggle => {
+                    root.play();
+                }
+            }
+        }
+    }
+}
+
+// One deck's scrolling waveform, the play position in the middle.
+component Waveform inherits Rectangle {
+    in property <DeckView> deck;
+    in property <string> letter;
+    in property <color> tint;
+    background: Theme.wave-well;
+    clip: true;
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.deck.wave;
+        image-fit: fill;
+    }
+    Rectangle {
+        x: parent.width / 2 - 1px;
+        width: 2px;
+        background: #ffffff;
+    }
+    Rectangle {
+        x: 6px;
+        y: 6px;
+        width: 20px;
+        height: 18px;
+        border-radius: 3px;
+        background: root.tint;
+        Text {
+            text: root.letter;
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 700;
+        }
+    }
+    Text {
+        x: parent.width - self.width - 8px;
+        y: 6px;
+        text: root.deck.elapsed;
+        color: Theme.text-dim;
+        font-size: 12px;
+    }
+}
+
+// A small status pill in the top bar, as the desktop's MIC and MASTER.
+component Pill inherits Rectangle {
+    in property <string> label;
+    in property <string> text;
+    in property <bool> ok;
+    height: 32px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius;
+    background: Theme.control;
+    border-width: 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Rectangle {
+            width: 7px;
+            height: 7px;
+            y: (parent.height - 7px) / 2;
+            border-radius: 3.5px;
+            background: root.ok ? Theme.automix : Theme.text-dim;
+        }
+        Text {
+            text: root.label;
+            color: Theme.label;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The AUDIO pill, which opens where the sound goes: the output iPadOS
+// plays through and its channels, the master's and the headphones' pairs,
+// and the buffer size.
+component AudioMenu inherits Rectangle {
+    in property <string> outputs;
+    in property <bool> phones;
+    in property <string> device;
+    in property <int> channels;
+    in property <int> master;
+    in property <int> phones-pair;
+    in property <int> buffer;
+    // What the engine plays through, or why there is no sound.
+    in property <string> status;
+    callback pick(int, int, int);
+    property <bool> four: channels >= 4;
+    height: 32px;
+    width: pill.preferred-width;
+    pill := Pill {
+        label: "AUDIO";
+        text: root.outputs;
+        ok: root.phones;
+    }
+    TouchArea {
+        clicked => {
+            menu.show();
+        }
+    }
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 6px;
+        width: 380px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.pill-list;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            Text {
+                text: "OUTPUT";
+                color: Theme.label;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            Text {
+                text: (root.device != "" ? root.device : "Default output") + " · " + root.channels + " channels";
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+            }
+            if root.status != "": Text {
+                text: root.status;
+                color: Theme.text-dim;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.four ? "Headphones plug into the controller." : "A controller with its own sound card, such as the FLX4, adds headphones on 3-4. If the iPad isn't using it, pick it in Control Center's audio output.";
+                color: Theme.text-dim;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "MASTER";
+                color: Theme.label;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            Segments {
+                choices: root.four ? ["1-2", "3-4"] : ["1-2"];
+                chosen: root.master;
+                picked(i) => {
+                    root.pick(i, i == root.phones-pair ? -1 : root.phones-pair, root.buffer);
+                }
+            }
+            if root.four: Text {
+                text: "HEADPHONES";
+                color: Theme.label;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            if root.four: Segments {
+                choices: ["Off", "1-2", "3-4"];
+                chosen: root.phones-pair + 1;
+                picked(i) => {
+                    root.pick(i - 1 == root.master ? 1 - root.master : root.master, i - 1, root.buffer);
+                }
+            }
+            Text {
+                text: "BUFFER";
+                color: Theme.label;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            Segments {
+                choices: ["128 · 3 ms", "256 · 5 ms", "512 · 11 ms"];
+                chosen: root.buffer;
+                picked(i) => {
+                    root.pick(root.master, root.phones-pair, i);
+                }
+            }
+        }
+    }
+}
+
+// A MIDI device the iPad sees: its name, and whether a mapping runs for
+// it (or why not).
+export struct ControllerRow {
+    name: string,
+    status: string,
+    ok: bool,
+}
+
+// The CONTROLLER pill and its menu: each MIDI device the iPad sees, the
+// mapping it runs, and Reload to read the mappings again.
+component ControllerMenu inherits Rectangle {
+    in property <string> controllers;
+    in property <[ControllerRow]> rows;
+    callback reload();
+    height: 32px;
+    width: pill.preferred-width;
+    pill := Pill {
+        label: "CONTROLLER";
+        text: root.controllers != "" ? root.controllers : "None";
+        ok: root.controllers != "";
+    }
+    TouchArea {
+        clicked => {
+            menu.show();
+        }
+    }
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 6px;
+        width: 380px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.pill-list;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            Text {
+                text: "MIDI DEVICES";
+                color: Theme.label;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            if root.rows.length == 0: Text {
+                text: "None seen. Plug the controller in with a USB-C cable (or a hub); it shows here once iPadOS sees it.";
+                color: Theme.text-dim;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            for row in root.rows: HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: row.ok ? Theme.lilac-text : Theme.text-dim;
+                    }
+                }
+                VerticalLayout {
+                    Text {
+                        text: row.name;
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: row.status;
+                        color: Theme.text-dim;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Text {
+                text: "On the iPad for now: Pioneer DDJ-FLX4, Allen & Heath Xone:K2 (2 decks).";
+                color: Theme.text-dim;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                height: 36px;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: reload-touch.pressed ? Theme.control-pressed : Theme.control;
+                Text {
+                    text: "Reload mappings";
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                reload-touch := TouchArea {
+                    clicked => {
+                        root.reload();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The waveforms' look, as the desktop's Wave panel: STYLE, and for RGB
+// its COLOR.
+component WaveMenu inherits Rectangle {
+    in property <int> wave-style;
+    in property <int> wave-palette;
+    callback pick(int, int);
+    width: 84px;
+    height: 32px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: open-touch.pressed ? Theme.control-pressed : Theme.control;
+    Text {
+        text: "Wave";
+        color: Theme.text;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    open-touch := TouchArea {
+        clicked => {
+            menu.show();
+        }
+    }
+    menu := PopupWindow {
+        x: root.width - self.width;
+        y: root.height + 6px;
+        width: 360px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.pill-list;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            Text {
+                text: "STYLE";
+                color: Theme.label;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            Segments {
+                choices: ["RGB", "3-Band", "Mono"];
+                chosen: root.wave-style;
+                picked(i) => {
+                    root.pick(i, root.wave-palette);
+                }
+            }
+            if root.wave-style == 0: Text {
+                text: "COLOR";
+                color: Theme.label;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            if root.wave-style == 0: Segments {
+                choices: ["Red-Amber", "Red-Green-Blue"];
+                chosen: root.wave-palette;
+                picked(i) => {
+                    root.pick(0, i);
+                }
+            }
+        }
+    }
+}
+
+// One step of the welcome, or one section of Settings: a number or label,
+// what's set now, how to set it, and its buttons.
+component SetupRow inherits Rectangle {
+    in property <string> step;
+    in property <string> title;
+    in property <string> now;
+    in property <bool> ok;
+    in property <string> help;
+    border-radius: 10px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.edge;
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                border-width: 2px;
+                border-color: root.ok ? Theme.accent : Theme.border;
+                Text {
+                    text: root.ok ? "✓" : root.step;
+                    color: root.ok ? Theme.accent : Theme.text-dim;
+                    font-size: 15px;
+                    font-weight: 700;
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Theme.label;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            Text {
+                text: root.now;
+                color: Theme.text;
+                font-size: 16px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.help;
+                color: Theme.text-dim;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            @children
+        }
+    }
+}
+
+// The first-run welcome and Settings, one page: the music folder, the
+// Mac's library, the controller and sound. Settings adds About.
+component SetupPage inherits Rectangle {
+    in property <bool> welcome;
+    in property <string> folder;
+    in property <int> tracks;
+    in property <bool> can-pick-folder;
+    in property <string> mac-note;
+    in property <bool> from-mac;
+    in property <string> controllers;
+    in property <string> outputs;
+    in property <string> version;
+    callback pick-folder();
+    callback rescan();
+    callback reload-controllers();
+    callback show-welcome();
+    callback done();
+    background: #000000c0;
+    // Taps outside the card do nothing (no closing by accident).
+    TouchArea { }
+    card := Rectangle {
+        width: 760px;
+        height: layout.preferred-height;
+        border-radius: 14px;
+        background: Theme.background;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #000000c0;
+        layout := VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 10px;
+                if root.welcome: VerticalLayout {
+                    alignment: center;
+                    Image {
+                        source: @image-url("../../app/ui/icons/opendj-mark.svg");
+                        width: 30px;
+                        height: 26px;
+                    }
+                }
+                Text {
+                    text: root.welcome ? "Welcome to openDJ" : "Settings";
+                    color: Theme.text;
+                    font-family: root.welcome ? Theme.brand-font : Theme.font-family;
+                    font-size: 24px;
+                    font-weight: root.welcome ? 400 : 700;
+                    vertical-alignment: center;
+                }
+            }
+            if root.welcome: Text {
+                text: "Three things and you're playing. You can change them later in Settings.";
+                color: Theme.text-dim;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+            SetupRow {
+                step: "1";
+                title: "YOUR MUSIC";
+                ok: root.tracks > 0;
+                now: root.tracks > 0 ? root.folder + ": " + root.tracks + (root.tracks == 1 ? " track" : " tracks") : root.folder + ": no tracks yet";
+                help: root.can-pick-folder ? "Choose the folder your music is in: iCloud Drive, On My iPad or a USB drive. Folders inside it are read too. Or copy music into On My iPad › openDJ in the Files app." : "Copy music into the folder, or set OPENDJ_MUSIC, then Rescan.";
+                if root.can-pick-folder: Button {
+                    text: "Choose folder";
+                    lit: root.tracks == 0;
+                    width: 150px;
+                    font-size: 14px;
+                    down => {
+                        root.pick-folder();
+                    }
+                }
+                Button {
+                    text: "Rescan";
+                    width: 150px;
+                    font-size: 14px;
+                    down => {
+                        root.rescan();
+                    }
+                }
+            }
+            SetupRow {
+                step: "2";
+                title: "LIBRARY FROM YOUR MAC (OPTIONAL)";
+                ok: root.from-mac;
+                now: root.mac-note != "" ? root.mac-note : "None found in your music folder";
+                help: "On the Mac, in openDJ's Settings › Library › Backups, choose a folder inside this music folder. openDJ here reads the newest backup: your crates, playlists, beat grids, keys and cues. Rescan after a new backup.";
+            }
+            SetupRow {
+                step: "3";
+                title: "CONTROLLER AND SOUND";
+                ok: root.controllers != "";
+                now: root.controllers != "" ? root.controllers : "No controller plugged in";
+                help: "Plug in a Pioneer DDJ-FLX4 or Xone:K2 with USB-C (a powered hub if the iPad can't power it). Sound: " + root.outputs + ". With four outputs, headphones cue on 3-4.";
+                Button {
+                    text: "Reload";
+                    width: 150px;
+                    font-size: 14px;
+                    down => {
+                        root.reload-controllers();
+                    }
+                }
+            }
+            if !root.welcome: SetupRow {
+                step: "i";
+                title: "ABOUT";
+                now: "openDJ Mobile " + root.version;
+                help: "Free and open source (GPL-2.0-or-later). opendj.app";
+                Button {
+                    text: "Show welcome";
+                    width: 150px;
+                    font-size: 14px;
+                    down => {
+                        root.show-welcome();
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: root.welcome ? "Start playing" : "Done";
+                    lit: true;
+                    width: 180px;
+                    down => {
+                        root.done();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "openDJ";
+    background: Theme.background;
+    default-font-family: Theme.font-family;
+    preferred-width: 1194px;
+    preferred-height: 834px;
+    in property <[DeckView]> decks: [{}, {}];
+    in property <[TrackRow]> rows;
+    in-out property <int> selected: -1;
+    // The tree beside the track list, and the folder open in it.
+    in property <[Folder]> folders;
+    in property <int> current-folder;
+    in property <bool> shared;
+    // How long the listed tracks last together.
+    in property <string> duration;
+    in property <string> status;
+    /// The music folder's name.
+    in property <string> folder;
+    /// Whether there is a folder picker (iPadOS).
+    in property <bool> can-pick-folder;
+    // The welcome on first run, and Settings: what each shows.
+    in-out property <bool> welcome;
+    in-out property <bool> settings-open;
+    in property <int> track-count;
+    in property <string> mac-note;
+    in property <bool> from-mac;
+    in property <string> version;
+    // The music folder's name (`folder` is the list open in the tree).
+    in property <string> music-folder;
+    callback welcome-done();
+    // What's connected: controllers by name, and where the audio goes.
+    in property <string> controllers;
+    in property <[ControllerRow]> controller-rows;
+    in property <string> audio-status;
+    callback reload-controllers();
+    in property <string> outputs;
+    in property <bool> phones;
+    // The AUDIO menu: the output and its channels, and the pairs and
+    // buffer picked (headphones -1 for off).
+    in property <string> audio-device;
+    in property <int> audio-channels: 2;
+    in property <int> audio-master;
+    in property <int> audio-phones: -1;
+    in property <int> audio-buffer: 1;
+    callback audio-pick(int, int, int);
+    callback play(int);
+    callback cue(int, bool);
+    callback seek(int, float);
+    callback select-folder(int);
+    callback toggle-folder(int);
+    // A track double-tapped: on the deck that isn't playing.
+    callback activate(int);
+    callback load(int);
+    callback rescan();
+    callback pick-folder();
+    // The waveforms' look: style 0 RGB, 1 3-Band, 2 Mono; RGB's palette.
+    in property <int> wave-style;
+    in property <int> wave-palette;
+    callback wave-look(int, int);
+    // Makes high-quality stems for a deck's track.
+    callback make-hq(int);
+    // Automix, as the desktop shows it (see the shared automix.rs).
+    in property <bool> automix-on;
+    in property <string> automix-status;
+    in property <int> automix-length;
+    in property <int> automix-style;
+    in property <bool> automix-repeat;
+    in property <int> automix-queued;
+    in property <int> automix-live: -1;
+    in property <int> automix-into: -1;
+    in property <string> automix-next;
+    in property <string> automix-next-in;
+    in property <[SideRow]> automix-list;
+    in property <string> automix-total;
+    callback automix-toggle();
+    callback automix-mix-now();
+    callback automix-skip();
+    callback automix-set-length(int);
+    callback automix-set-style(int);
+    callback automix-set-repeat(bool);
+    callback queue-add(int);
+    callback queue-remove(int, int);
+    // The panel under the decks: 0 the library, 1 the effects, 2 the
+    // Synth channel.
+    in-out property <int> panel;
+    // The Synth channel's instruments, and whether plugins can run.
+    in property <[string]> synths;
+    in property <bool> plugins-available;
+    // The effects to pick from, in the desktop's list order.
+    in property <[FxChoice]> effects;
+
+    VerticalLayout {
+        // The top bar: what's connected on the left, the logo in the middle.
+        Rectangle {
+            height: 44px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 8px;
+                ControllerMenu {
+                    controllers: root.controllers;
+                    rows: root.controller-rows;
+                    reload => {
+                        root.reload-controllers();
+                    }
+                }
+                AudioMenu {
+                    outputs: root.outputs;
+                    phones: root.phones;
+                    device: root.audio-device;
+                    channels: root.audio-channels;
+                    master: root.audio-master;
+                    phones-pair: root.audio-phones;
+                    buffer: root.audio-buffer;
+                    status: root.audio-status;
+                    pick(master, phones, buffer) => {
+                        root.audio-pick(master, phones, buffer);
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                WaveMenu {
+                    wave-style: root.wave-style;
+                    wave-palette: root.wave-palette;
+                    pick(style, palette) => {
+                        root.wave-look(style, palette);
+                    }
+                }
+                Button {
+                    text: "Settings";
+                    min-height: 32px;
+                    font-size: 13px;
+                    width: 96px;
+                    down => {
+                        root.settings-open = true;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Image {
+                        source: @image-url("../../app/ui/icons/opendj-mark.svg");
+                        width: 26px;
+                        height: 22px;
+                    }
+                }
+                Text {
+                    text: "openDJ";
+                    color: Theme.text;
+                    font-family: Theme.brand-font;
+                    font-size: 21px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.edge;
+        }
+        // Both decks' waveforms, stacked, to line up beats by eye.
+        Waveform {
+            height: 84px;
+            deck: root.decks[0];
+            letter: "A";
+            tint: Theme.deck1;
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.edge;
+        }
+        Waveform {
+            height: 84px;
+            deck: root.decks[1];
+            letter: "B";
+            tint: Theme.deck2;
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.edge;
+        }
+        // Both halves alike, whatever each deck shows.
+        decks-row := Rectangle {
+            height: 318px;
+            // The desktop's mixer between the decks, as on a controller.
+            property <length> deck-width: (decks-row.width - mixer.width - 2px) / 2;
+            DeckPanel {
+                x: 0;
+                width: parent.deck-width;
+                height: decks-row.height;
+                deck: root.decks[0];
+                group: "[Channel1]";
+                tint: Theme.deck1;
+                play => {
+                    root.play(0);
+                }
+                cue(down) => {
+                    root.cue(0, down);
+                }
+                seek(at) => {
+                    root.seek(0, at);
+                }
+                make-hq => {
+                    root.make-hq(0);
+                }
+            }
+            Rectangle {
+                x: parent.deck-width;
+                width: 1px;
+                background: Theme.edge;
+            }
+            mixer := Mixer {
+                x: parent.deck-width + 1px;
+                height: decks-row.height;
+            }
+            Rectangle {
+                x: parent.deck-width + 1px + mixer.width;
+                width: 1px;
+                background: Theme.edge;
+            }
+            DeckPanel {
+                x: parent.deck-width + mixer.width + 2px;
+                width: parent.deck-width;
+                height: decks-row.height;
+                deck: root.decks[1];
+                group: "[Channel2]";
+                tint: Theme.deck2;
+                mirrored: true;
+                play => {
+                    root.play(1);
+                }
+                cue(down) => {
+                    root.cue(1, down);
+                }
+                seek(at) => {
+                    root.seek(1, at);
+                }
+                make-hq => {
+                    root.make-hq(1);
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.edge;
+        }
+        // The library, as the desktop's, or the effects.
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.browser;
+            VerticalLayout {
+                HorizontalLayout {
+                    height: 48px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 5px;
+                    padding-bottom: 5px;
+                    spacing: 10px;
+                    Segments {
+                        width: 260px;
+                        height: 38px;
+                        font-size: 13px;
+                        choices: ["Library", "FX", "Synth"];
+                        chosen: root.panel;
+                        picked(i) => {
+                            root.panel = i;
+                        }
+                    }
+                    Text {
+                        text: root.status;
+                        color: Theme.text-dim;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "+ Automix";
+                        width: 110px;
+                        font-size: 14px;
+                        down => {
+                            root.queue-add(root.selected);
+                        }
+                    }
+                    Button {
+                        text: "Load A";
+                        lit: true;
+                        tint: Theme.deck1;
+                        width: 96px;
+                        font-size: 14px;
+                        down => {
+                            root.load(0);
+                        }
+                    }
+                    Button {
+                        text: "Load B";
+                        lit: true;
+                        tint: Theme.deck2;
+                        width: 96px;
+                        font-size: 14px;
+                        down => {
+                            root.load(1);
+                        }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    library := TabletLibrary {
+                        width: parent.width;
+                        height: parent.height;
+                        visible: root.panel == 0;
+                        folders: root.folders;
+                        current-folder: root.current-folder;
+                        shared: root.shared;
+                        rows: root.rows;
+                        selected <=> root.selected;
+                        folder-name: root.folder;
+                        duration: root.duration;
+                        side-rows: root.automix-list;
+                        side-total: root.automix-total;
+                        automix-on: root.automix-on;
+                        automix-status: root.automix-status;
+                        automix-length: root.automix-length;
+                        automix-style: root.automix-style;
+                        automix-repeat: root.automix-repeat;
+                        select-folder(i) => {
+                            root.select-folder(i);
+                        }
+                        toggle-folder(i) => {
+                            root.toggle-folder(i);
+                        }
+                        activate(i) => {
+                            root.activate(i);
+                        }
+                        side-remove(first, last) => {
+                            root.queue-remove(first, last);
+                        }
+                        automix-toggle => {
+                            root.automix-toggle();
+                        }
+                        automix-mix-now => {
+                            root.automix-mix-now();
+                        }
+                        automix-skip => {
+                            root.automix-skip();
+                        }
+                        automix-set-length(i) => {
+                            root.automix-set-length(i);
+                        }
+                        automix-set-style(i) => {
+                            root.automix-set-style(i);
+                        }
+                        automix-set-repeat(on) => {
+                            root.automix-set-repeat(on);
+                        }
+                    }
+                    if root.panel == 1: FxPanel {
+                        width: parent.width;
+                        height: parent.height;
+                        choices: root.effects;
+                    }
+                    if root.panel == 2: SynthPanel {
+                        width: parent.width;
+                        height: parent.height;
+                        instruments: root.synths;
+                        available: root.plugins-available;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.welcome || root.settings-open: SetupPage {
+        width: root.width;
+        height: root.height;
+        welcome: root.welcome;
+        folder: root.music-folder;
+        tracks: root.track-count;
+        can-pick-folder: root.can-pick-folder;
+        mac-note: root.mac-note;
+        from-mac: root.from-mac;
+        controllers: root.controllers;
+        outputs: root.outputs;
+        version: root.version;
+        pick-folder => {
+            root.pick-folder();
+        }
+        rescan => {
+            root.rescan();
+        }
+        reload-controllers => {
+            root.reload-controllers();
+        }
+        show-welcome => {
+            root.settings-open = false;
+            root.welcome = true;
+        }
+        done => {
+            if (root.welcome) {
+                root.welcome-done();
+            }
+            root.welcome = false;
+            root.settings-open = false;
+        }
+    }
+
+    // Keeps the picked row in view when the controller's browse knob moves it.
+    public function show-row(index: int) {
+        library.show-row(index);
+    }
+}

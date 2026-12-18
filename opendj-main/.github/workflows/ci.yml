@@ -1,0 +1,378 @@
+name: CI
+
+# Pull requests run the Linux checks (format, clippy, tests), the dependency
+# check, and the macOS app build so each pull request can be tried on a Mac.
+# The Windows checks and the Windows app build run after a merge to main, or
+# for any branch from the Actions tab (Run workflow).
+# A merge queue (merge_group) would run the same Linux checks and the
+# dependency check on the pull request rebased on the latest main, skipping
+# the app builds, which run again after the merge. GitHub offers merge
+# queues only to repositories owned by an organization, so this waits for
+# that.
+# Releases build every platform in release.yml.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["website/**", "docs/**", "openspec/**", "**/*.md"]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+# A new push to a pull request cancels the run for the push before it.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    # Pull requests that only touch docs skip the checks below. Skipping them
+    # here instead of with paths-ignore lets them report as passed, so a
+    # docs-only pull request isn't left waiting on required checks.
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') || steps.filter.outputs.code == 'true' }}
+      waveform: ${{ steps.filter.outputs.waveform == 'true' }}
+    steps:
+      # The merge queue has no pull request to ask for its files, so it
+      # compares the queued commit with the main it was rebased on.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'merge_group'
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v4
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        with:
+          base: ${{ github.event.merge_group.base_sha }}
+          predicate-quantifier: every
+          filters: |
+            code:
+              - "**"
+              - "!website/**"
+              - "!docs/**"
+              - "!openspec/**"
+              - "!**/*.md"
+            waveform:
+              - "crates/waveform/**"
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      # Line tables are enough for test backtraces and keep rustc's memory
+      # and the cache smaller than full debug info.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install system libraries
+        # mesa-vulkan-drivers provides lavapipe, a software Vulkan driver, so the
+        # waveform shader test runs on CI machines without a GPU. cmake and
+        # libclang build Ableton Link.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig-dev libxkbcommon-dev libasound2-dev libudev-dev libpipewire-0.3-dev libspa-0.2-dev libdbus-1-dev mesa-vulkan-drivers cmake libclang-dev
+      - name: Add swap
+        # Building the app's tests needs about 16.5 GB, more than the
+        # runner's 16 GB (its Slint UI is one generated module of over
+        # 800,000 lines). The rest goes to swap.
+        run: |
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile
+          sudo fallocate -l 16G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+      - name: Memory fence for the app build
+        # Left alone, rustc pushes the runner's own agent out to swap too,
+        # the agent stops answering, and the job fails with "The hosted
+        # runner lost communication with the server". The app steps below
+        # run in this cgroup: past 12 GB the kernel swaps rustc's own pages
+        # and leaves the rest of the runner's memory alone.
+        run: |
+          echo +memory | sudo tee /sys/fs/cgroup/cgroup.subtree_control
+          sudo mkdir -p /sys/fs/cgroup/app-build
+          echo 12G | sudo tee /sys/fs/cgroup/app-build/memory.max
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --all --check
+      - name: Karaoke web page regression tests
+        run: node --test crates/remote/tests/*.test.cjs
+      - run: cargo clippy --workspace --exclude opendj --exclude opendj-ui --all-targets -- -D warnings
+      # The app's Slint UI is one large generated module in its own crate
+      # (opendj-ui), several GB to check: it builds here, with the app's
+      # binary and tests one at a time, so the runner doesn't run out of
+      # memory.
+      - name: cargo clippy -p opendj --all-targets -j1
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/app-build/cgroup.procs
+          cargo clippy -p opendj --all-targets -j1 -- -D warnings
+      # Also inside the memory fence: building and running the other crates'
+      # tests at full parallelism can push the runner's agent out to swap
+      # too ("lost communication", no log). In the fence the overflow swaps
+      # inside the cgroup, and a test that runs away with memory is killed
+      # there with its log kept.
+      - name: cargo test --workspace --exclude opendj --exclude opendj-ui
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/app-build/cgroup.procs
+          cargo test --workspace --exclude opendj --exclude opendj-ui
+      # Pure Data patches in the plugin helper (experimental, off by default):
+      # libpd builds from source with CMake.
+      - run: cargo clippy -p opendj-plugin-host --features pd --all-targets -- -D warnings
+      - run: cargo test -p opendj-plugin-host --features pd
+      # Compiling the app's tests takes about 16.5 GB on its own (rust-cache
+      # turns incremental builds off), so it runs alone and inside the
+      # memory fence. The app's test binary is the last thing this step
+      # builds.
+      # Includes the check that website/docs/supported-controls.txt matches
+      # `opendj --list-controls` (control_list_tests in crates/app).
+      - name: cargo test -p opendj
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/app-build/cgroup.procs
+          cargo test -p opendj
+      - name: Memory used
+        if: always()
+        run: |
+          free -h
+          grep -H . /sys/fs/cgroup/app-build/memory.peak /sys/fs/cgroup/app-build/memory.events /sys/fs/cgroup/app-build/memory.swap.peak 2>/dev/null || true
+
+  waveform-bench:
+    # Times whole frames of waveforms (crates/waveform/examples/frame_bench.rs)
+    # on lavapipe, a software Vulkan driver, for main and for the pull
+    # request on the same machine, three runs each taken in turn, and fails
+    # if a layout draws more than 15% slower. Software drawing is what
+    # computers without a working GPU get, where slow shaders hurt most.
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.waveform == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Build the bench for main and for this pull request
+        run: |
+          head=$(git rev-parse HEAD)
+          git checkout -q ${{ github.event.pull_request.base.sha }}
+          if [ -f crates/waveform/examples/frame_bench.rs ]; then
+            cargo build --release -p opendj-waveform --example frame_bench
+            cp target/release/examples/frame_bench "$RUNNER_TEMP/bench-main"
+          fi
+          git checkout -q "$head"
+          cargo build --release -p opendj-waveform --example frame_bench
+          cp target/release/examples/frame_bench "$RUNNER_TEMP/bench-pr"
+      - name: Time main and this pull request
+        run: |
+          cd "$RUNNER_TEMP"
+          for i in 1 2 3; do
+            if [ -x bench-main ]; then ./bench-main --json main-$i.json; fi
+            ./bench-pr --json pr-$i.json
+          done
+      - name: Compare
+        run: |
+          if [ ! -f "$RUNNER_TEMP/main-1.json" ]; then
+            echo "main has no frame bench yet: nothing to compare."
+            exit 0
+          fi
+          python3 scripts/waveform-bench-compare.py \
+            --base "$RUNNER_TEMP"/main-*.json --head "$RUNNER_TEMP"/pr-*.json
+
+  windows:
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    # Windows ships as a preview: the app must build and its tests pass there
+    # too. windows-latest already has the cmake and LLVM that Ableton Link needs.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      # cpal's ASIO support needs Steinberg's ASIO SDK, in the folder layout
+      # asio-sys expects (see the script).
+      - name: ASIO SDK
+        shell: pwsh
+        run: scripts/asio-sdk.ps1
+      # The runner image version (an environment variable expressions can't read).
+      - run: echo "IMAGE_VERSION=$env:ImageVersion" >> $env:GITHUB_ENV
+        shell: pwsh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # A new runner image can move Visual Studio, and CMake caches in
+          # target/ (whisper.cpp) would still point at the old compiler.
+          key: ${{ env.IMAGE_VERSION }}
+      - run: cargo clippy --workspace --exclude opendj --exclude opendj-ui --all-targets -- -D warnings
+      # The app's Slint UI is one large generated module in its own crate
+      # (opendj-ui), several GB to check: it builds here, with the app's
+      # binary and tests one at a time, so the runner doesn't run out of
+      # memory.
+      - run: cargo clippy -p opendj --all-targets -j1 -- -D warnings
+      # wgpu finds DirectX 12 on the runner (its software renderer), so the
+      # waveform render tests run there; with the DXC shader compiler, as
+      # the Windows download ships it (see scripts/find-dxc.ps1).
+      - name: DirectX shader compiler
+        shell: pwsh
+        run: (& scripts/find-dxc.ps1) >> $env:GITHUB_PATH
+      # The app's tests on their own, as on Linux, so nothing else compiles
+      # next to them.
+      - run: cargo test --workspace --exclude opendj --exclude opendj-ui
+      # Pure Data in the plugin helper, as the Windows download has it.
+      - run: cargo test -p opendj-plugin-host --features pd
+      # The app's test binary needs more memory to compile than the runner
+      # has (rustc ran out of memory there): a larger page file to overflow
+      # into, and one crate at a time so nothing compiles beside it.
+      - uses: al-cheb/configure-pagefile-action@v1.4
+        with:
+          minimum-size: 16GB
+          maximum-size: 32GB
+          disk-root: "D:"
+      - run: cargo test -p opendj -j1
+
+  dependencies:
+    # Known vulnerabilities in dependencies, and licences that can't ship in a
+    # GPL app (see deny.toml).
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories licenses sources
+
+  pipewire:
+    # openDJ's audio through PipeWire on the oldest PipeWire it supports:
+    # Debian 12's (0.3.65), the distro release builds compile on. A null
+    # sink stands in for a sound card (crates/engine/tests/pipewire.rs).
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'merge_group'
+    runs-on: ubuntu-24.04
+    container: debian:12
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential pkg-config curl ca-certificates git \
+            libfontconfig-dev libxkbcommon-dev libasound2-dev libudev-dev cmake libclang-dev \
+            libpipewire-0.3-dev libspa-0.2-dev libdbus-1-dev pipewire pipewire-bin wireplumber dbus-user-session
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test -p opendj-engine --test pipewire --no-run
+      - name: Play through a PipeWire null sink
+        run: |
+          export XDG_RUNTIME_DIR=/tmp/xdg-run
+          mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+          dbus-run-session -- sh -euc '
+            pipewire & sleep 1
+            wireplumber & sleep 2
+            pw-cli create-node adapter "{ factory.name=support.null-audio-sink node.name=opendj-smoke node.description=\"openDJ smoke sink\" media.class=Audio/Sink audio.channels=2 audio.position=[FL FR] object.linger=true }"
+            sleep 1
+            pipewire --version
+            cargo test -p opendj-engine --test pipewire -- --ignored --nocapture
+          '
+
+  macos-app:
+    # Builds openDJ.app for Apple Silicon and attaches it to the run, so the
+    # app can be tried without installing Rust. Signed with the project's
+    # Developer ID where the secret is there (not on forks' pull requests),
+    # not notarized: macOS remembers privacy permissions (Downloads, external
+    # drives, Apple Music…) by that signature, so they carry over from one
+    # test build to the next and to releases; an ad-hoc signature is new in
+    # every build and asks for them all again.
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'merge_group'
+    runs-on: macos-15
+    # GitHub is short of Apple Silicon runners at times, and a job no runner
+    # picks up within 15 minutes is cancelled ("not acquired by Runner"),
+    # which failed the whole run on main. The job still shows red when it
+    # fails, but no longer fails the run; release.yml builds the shipped app.
+    continue-on-error: true
+    env:
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # With the experimental Pure Data support, so patches can be tried
+      # from this build (task 1.7 of the add-pd-rack change).
+      - run: cargo build --release -p opendj -p opendj-plugin-host -p opendj-studio --features opendj/pd,opendj-plugin-host/pd
+      # openDJ Lite (the sandboxed Mac App Store build): its macOS-only
+      # code (sandbox.rs) only compiles here.
+      - run: cargo check --release -p opendj --features lite
+      # The version in Cargo.toml (what the app reports in Settings), with
+      # the commit as the build, so About openDJ says which build this is.
+      - name: Import signing certificate
+        if: env.MACOS_CERTIFICATE != ''
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -base64 24)
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          echo "MACOS_SIGN_IDENTITY=Developer ID Application" >> "$GITHUB_ENV"
+      - run: scripts/bundle-macos.sh target/release/opendj "" "test build $(git rev-parse --short HEAD)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opendj-macos
+          path: dist/opendj-macos.zip
+          retention-days: 7
+
+  windows-app:
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    # The Windows setup and portable zip, attached to the run so the app can
+    # be tried in a Windows VM without installing Rust.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # cpal's ASIO support needs Steinberg's ASIO SDK, in the folder layout
+      # asio-sys expects (see the script).
+      - name: ASIO SDK
+        shell: pwsh
+        run: scripts/asio-sdk.ps1
+      # The runner image version (an environment variable expressions can't read).
+      - run: echo "IMAGE_VERSION=$env:ImageVersion" >> $env:GITHUB_ENV
+        shell: pwsh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # A new runner image can move Visual Studio, and CMake caches in
+          # target/ (whisper.cpp) would still point at the old compiler.
+          key: ${{ env.IMAGE_VERSION }}
+      - run: cargo build --release -p opendj -p opendj-plugin-host -p opendj-studio --features opendj/pd,opendj-plugin-host/pd
+      # The version in Cargo.toml, as the app reports it, so the setup and
+      # Apps & features name the same version.
+      - run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          scripts/bundle-windows.ps1 target/release/opendj.exe $v
+        shell: pwsh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opendj-windows
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+          retention-days: 7

@@ -1,0 +1,2453 @@
+import { LineEdit, ScrollView, ListView } from "std-widgets.slint";
+import { Theme, CloseIcon } from "theme.slint";
+import { Scope, BlendHeadings, ModNames, AudioLevels, MidiLearn, ParamData, EffectData, CellData, LayerData, ColumnData, DeckData, BrowserItem } from "state.slint";
+import { Fader, ToggleButton, FlatButton, BlendPicker, PanelTitle, Monitor, BandMeters, MidiSpot } from "controls.slint";
+import { PropertiesPanel } from "properties.slint";
+import { TabButton } from "controls.slint";
+import { BrandMark, Wordmark } from "brand.slint";
+import { SettingsOverlay, GearIcon } from "settings.slint";
+import { MappingWindow, MapLayer, MapHandle, MapCorner } from "mapping.slint";
+import { Layouts, LayoutPicker } from "layouts.slint";
+import { Pl, PlayerLayout, PresetRow } from "player.slint";
+import { Disc, DiscoverLayout, DiscParam } from "discover.slint";
+import { Shadertoy, ShadertoyDialog } from "shadertoy.slint";
+import { MilkPack, MilkPackDialog } from "milkpack.slint";
+import { SynthesisLayout, SynthLayer, MediaTile } from "synthesis.slint";
+import { Lib, LibraryPanel, ExpandedLibrary } from "library.slint";
+import { Drag, DragSource } from "drag.slint";
+export { MappingWindow, MapLayer, MapHandle, MapCorner, Lib, Disc, DiscParam, Drag }
+
+export { Theme, Scope, BlendHeadings, ModNames, AudioLevels, Shadertoy, MilkPack, MidiLearn, Pl }
+
+component ClipCell inherits Rectangle {
+    in property <CellData> data;
+    in property <string> midi-id;
+    // "clip:<layer>:<column>", the drag payload of this slot's clip.
+    in property <string> slot-id;
+    callback clicked();
+    // Something from the browser, the library, the Finder or another slot was dropped
+    // here; the bool is true for a copy.
+    callback dropped(string, bool);
+    callback pressed();
+    callback released();
+    callback right-clicked();
+
+    width: Theme.cell-w;
+    height: Theme.cell-h;
+    border-radius: Theme.radius-small;
+    // An effect only lands on a filled slot.
+    property <bool> accepts: Drag.kind == "source" || (Drag.kind == "effect" && root.data.filled)
+        || (Drag.kind == "clip" && Drag.item != root.slot-id);
+    background: root.data.filled ? Theme.panel-2 : drop.has-drag ? Theme.accent-dim : ta.has-hover ? #ffffff08 : Theme.track;
+    border-width: drop.has-drag || root.data.selected || root.data.playing ? 2px : 1px;
+    border-color: drop.has-drag ? Theme.accent : root.data.playing ? Theme.playing : root.data.selected ? Theme.selected : (ta.has-hover ? Theme.border : Theme.separator);
+
+    if root.data.filled: VerticalLayout {
+        padding: root.data.playing || root.data.selected ? 2px : 1px;
+        spacing: 0;
+        Rectangle {
+            background: #000;
+            clip: true;
+            if root.data.has-thumb: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.data.thumb;
+                image-fit: cover;
+            }
+            if root.data.loading: Text {
+                text: "loading…";
+                color: Theme.text-dim;
+                font-size: 10px;
+            }
+            if root.data.error: Text {
+                text: "⚠ can't open";
+                color: Theme.warn;
+                font-size: 10px;
+            }
+            // Kind badge.
+            Rectangle {
+                x: 4px;
+                y: 4px;
+                width: badge.preferred-width + 8px;
+                height: 13px;
+                border-radius: 3px;
+                background: Theme.kind-color(root.data.kind).with-alpha(0.9);
+                badge := Text {
+                    text: Theme.kind-label(root.data.kind);
+                    color: #000;
+                    font-size: 8px;
+                    font-weight: 800;
+                }
+            }
+            if root.data.modulated: Rectangle {
+                x: 4px;
+                y: parent.height - 17px;
+                width: 26px;
+                height: 13px;
+                border-radius: 2px;
+                background: Theme.tempo.with-alpha(0.85);
+                Text {
+                    text: "MOD";
+                    color: #000;
+                    font-size: 8px;
+                    font-weight: 800;
+                }
+            }
+            if root.data.playing: Rectangle {
+                x: parent.width - 14px;
+                y: 5px;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.playing;
+            }
+        }
+        Rectangle {
+            height: 20px;
+            background: root.data.playing ? Theme.playing.with-alpha(0.14) : Theme.panel-2;
+            Text {
+                x: 6px;
+                width: parent.width - 12px;
+                text: root.data.name;
+                color: root.data.playing ? Theme.playing : Theme.text;
+                font-size: Theme.font-body;
+                font-weight: root.data.playing ? 600 : 400;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Empty slots show a + like openDJ's empty pads.
+    if !root.data.filled && !drop.has-drag: Text {
+        text: "+";
+        color: ta.has-hover || root.data.selected ? Theme.text-dim : Theme.tick;
+        font-size: 16px;
+        font-weight: 300;
+    }
+    if drop.has-drag: Rectangle {
+        x: 4px;
+        y: parent.height - self.height - 4px;
+        width: parent.width - 8px;
+        height: 16px;
+        border-radius: 3px;
+        background: Theme.accent;
+        Text {
+            width: parent.width - 8px;
+            text: Drag.kind == "clip"
+                ? (drop.current-action == DragAction.copy ? (root.data.filled ? "Copy over" : "Copy here") : root.data.filled ? "Swap" : "Move here")
+                : (Drag.kind == "effect" ? "Add to clip: " : root.data.filled ? "Replace: " : "Place: ") + Drag.label;
+            color: Theme.on-accent;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            overflow: elide;
+            horizontal-alignment: center;
+        }
+    }
+
+    DragSource {
+        enabled: root.data.filled;
+        kind: "clip";
+        item: root.slot-id;
+        label: root.data.name;
+        // No drag image: live slot thumbnails are GPU textures, which the drag overlay
+        // can't draw.
+        ta := TouchArea {
+            clicked => { root.clicked(); }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                    root.right-clicked();
+                }
+                // Piano clips play while the button is held.
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                    root.pressed();
+                }
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                    root.released();
+                }
+            }
+        }
+    }
+    drop := DropArea {
+        can-drop(e) => {
+            if (!root.accepts) {
+                return DragAction.none;
+            }
+            return Drag.kind == "clip" ? e.proposed-action : DragAction.copy;
+        }
+        dropped(e) => {
+            root.dropped(Drag.item, Drag.kind == "clip" && e.proposed-action == DragAction.copy);
+            return e.proposed-action;
+        }
+    }
+    MidiSpot {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        midi-id: root.midi-id;
+    }
+}
+
+component LayerStrip inherits Rectangle {
+    in property <LayerData> data;
+    in property <[string]> blend-modes;
+    callback select();
+    callback opacity-changed(float);
+    callback blend(int);
+    callback bypass();
+    callback solo();
+    callback clear();
+    // Dropped from the browser or library: an effect goes on the layer, a source into
+    // the layer's first empty slot.
+    callback dropped(string, bool);
+
+    width: Theme.strip-w;
+    height: Theme.cell-h;
+    border-radius: Theme.radius-small;
+    background: drop.has-drag ? Theme.accent-dim : root.data.selected ? Theme.raised : Theme.panel;
+    border-width: drop.has-drag ? 2px : 1px;
+    border-color: drop.has-drag || root.data.selected ? Theme.accent : Theme.separator;
+
+    TouchArea {
+        clicked => { root.select(); }
+    }
+    drop := DropArea {
+        can-drop(e) => {
+            if (Drag.kind == "") {
+                return DragAction.none;
+            }
+            return Drag.kind == "clip" ? e.proposed-action : DragAction.copy;
+        }
+        dropped(e) => {
+            root.dropped(Drag.item, Drag.kind == "clip" && e.proposed-action == DragAction.copy);
+            return e.proposed-action;
+        }
+    }
+
+    // Layers in a group share a coloured edge and show the group's name.
+    if root.data.group != "": Rectangle {
+        x: 0;
+        width: 3px;
+        height: parent.height;
+        border-radius: 1px;
+        background: Theme.link;
+    }
+    if root.data.group != "": Text {
+        x: parent.width - self.width - 8px;
+        y: parent.height - self.height - 2px;
+        text: root.data.group;
+        color: Theme.link;
+        font-size: 8px;
+        font-weight: 700;
+    }
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: root.data.live && !root.data.bypass ? Theme.playing : Theme.text-faint;
+            }
+            Text {
+                text: root.data.name;
+                color: root.data.bypass ? Theme.text-faint : Theme.text;
+                font-size: 12px;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.data.side != "": Rectangle {
+                width: 14px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3px;
+                background: Theme.tempo.with-alpha(0.14);
+                border-width: 1px;
+                border-color: Theme.tempo;
+                Text {
+                    text: root.data.side;
+                    color: Theme.tempo;
+                    font-size: 9px;
+                    font-weight: 700;
+                }
+            }
+            if root.data.fx-count > 0: Rectangle {
+                width: 30px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3px;
+                border-width: 1px;
+                border-color: Theme.border;
+                Text {
+                    text: "FX " + root.data.fx-count;
+                    color: Theme.text-dim;
+                    font-size: 8px;
+                    font-weight: 700;
+                }
+            }
+            ToggleButton {
+                text: "B";
+                checked: root.data.bypass;
+                on-color: Theme.warn;
+                midi-id: "bypass:" + root.data.index;
+                clicked => { root.bypass(); }
+            }
+            ToggleButton {
+                text: "S";
+                checked: root.data.solo;
+                on-color: Theme.accent;
+                midi-id: "solo:" + root.data.index;
+                clicked => { root.solo(); }
+            }
+            ToggleButton {
+                text: "X";
+                midi-id: "clear:" + root.data.index;
+                clicked => { root.clear(); }
+            }
+        }
+        Fader {
+            label: "Opacity";
+            value: root.data.opacity;
+            live: root.data.live-opacity;
+            midi-id: "opacity:" + root.data.index;
+            changed(v) => { root.opacity-changed(v); }
+        }
+        BlendPicker {
+            modes: root.blend-modes;
+            blend-sections: true;
+            current: root.data.blend;
+            picked(i) => { root.blend(i); }
+        }
+    }
+    if drop.has-drag: Rectangle {
+        x: 4px;
+        y: parent.height - self.height - 4px;
+        width: parent.width - 8px;
+        height: 18px;
+        border-radius: 3px;
+        background: Theme.accent;
+        Text {
+            width: parent.width - 8px;
+            text: Drag.kind == "effect" ? "Add to layer: " + Drag.label : Drag.kind == "clip" ? "To first empty slot" : "Into first empty slot";
+            color: Theme.on-accent;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            overflow: elide;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+/// A centred A/B fader in openDJ's crossfader style: ticks either side of a dark
+/// slot and a grey metal cap. Drag or scroll to move it, double-click recentres it.
+component Crossfader inherits Rectangle {
+    in property <float> value;
+    in property <float> live;
+    callback changed(float);
+
+    property <length> side-w: 18px;
+    property <length> handle: 12px;
+    property <length> slot-w: root.width - 2 * root.side-w;
+    property <length> travel: root.slot-w - root.handle;
+    property <float> drag-start;
+
+    height: 24px;
+
+    Text {
+        x: 0;
+        width: root.side-w;
+        text: "A";
+        color: Theme.text-dim;
+        font-size: Theme.font-small;
+        font-weight: 600;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.width - root.side-w;
+        width: root.side-w;
+        text: "B";
+        color: Theme.text-dim;
+        font-size: Theme.font-small;
+        font-weight: 600;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    for i in 9: Rectangle {
+        x: root.side-w + root.handle / 2 + root.travel * i / 8;
+        y: 2px;
+        width: 1px;
+        height: root.height - 4px;
+        background: i == 0 || i == 4 || i == 8 ? #55555a : Theme.tick;
+    }
+    Rectangle {
+        x: root.side-w + root.handle / 2;
+        y: (root.height - 4px) / 2;
+        width: root.travel;
+        height: 4px;
+        border-radius: 2px;
+        background: #050506;
+        border-width: 1px;
+        border-color: #2a2a2d;
+    }
+    // Where modulation has moved it, as a ghost cap.
+    if abs(root.live - root.value) > 0.002: Rectangle {
+        x: root.side-w + root.travel * clamp(root.live, 0, 1);
+        y: 2px;
+        width: root.handle;
+        height: root.height - 4px;
+        border-radius: 3px;
+        border-width: 1.5px;
+        border-color: Theme.tempo;
+        background: Theme.tempo.with-alpha(0.12);
+    }
+    Rectangle {
+        x: root.side-w + root.travel * clamp(root.value, 0, 1);
+        y: 1px;
+        width: root.handle;
+        height: root.height - 2px;
+        border-radius: 3px;
+        background: Theme.fader-cap;
+        border-width: 1px;
+        border-color: ta.pressed ? Theme.accent : #2a2a2d;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: #000000a0;
+        Rectangle {
+            width: 1px;
+            height: parent.height - 8px;
+            background: #2a2a2d;
+        }
+    }
+    ta := TouchArea {
+        x: root.side-w;
+        width: root.slot-w;
+        mouse-cursor: ew-resize;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                let at = (self.mouse-x - root.handle / 2) / root.travel;
+                let grab = abs(at - root.value) <= root.handle / root.travel;
+                root.drag-start = grab ? root.value : clamp(at, 0, 1);
+                if (!grab) {
+                    root.changed(clamp(at, 0, 1));
+                }
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.changed(clamp(root.drag-start + (self.mouse-x - self.pressed-x) / root.travel, 0, 1));
+            }
+        }
+        double-clicked => {
+            root.changed(0.5);
+        }
+        scroll-event(e) => {
+            root.changed(clamp(root.value + max(-0.05, min(0.05, e.delta-y / 400px)), 0, 1));
+            accept
+        }
+    }
+    MidiSpot {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        midi-id: "crossfader";
+    }
+}
+
+component ClipGrid inherits Rectangle {
+    in property <[LayerData]> layers;
+    in property <[ColumnData]> columns;
+    in property <[string]> blend-modes;
+    in property <float> master;
+    callback cell-clicked(int, int);
+    callback cell-pressed(int, int);
+    callback cell-released(int, int);
+    callback cell-right-clicked(int, int);
+    callback column-clicked(int);
+    callback layer-selected(int);
+    callback layer-opacity(int, float);
+    callback layer-blend(int, int);
+    callback layer-bypass(int);
+    callback layer-solo(int);
+    callback layer-clear(int);
+    callback clear-all();
+    callback add-layer();
+    callback add-column();
+
+    background: Theme.bg;
+
+    ScrollView {
+        content-width: Theme.strip-w + Theme.gap + root.columns.length * (Theme.cell-w + Theme.gap) + 60px;
+        content-height: Theme.header-h + Theme.gap + root.layers.length * (Theme.cell-h + Theme.gap) + 40px;
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            spacing: Theme.gap;
+            alignment: start;
+
+            // Column headers.
+            HorizontalLayout {
+                spacing: Theme.gap;
+                alignment: start;
+                height: Theme.header-h;
+                Rectangle {
+                    width: Theme.strip-w;
+                    border-radius: Theme.radius-small;
+                    background: clear-ta.pressed ? Theme.pressed : clear-ta.has-hover ? #1d1d20 : Theme.panel-2;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    Text {
+                        text: "CLEAR ALL  (Esc×2)";
+                        color: clear-ta.has-hover ? Theme.text : Theme.text-dim;
+                        font-size: Theme.font-small;
+                        font-weight: 600;
+                        letter-spacing: 0.4px;
+                    }
+                    clear-ta := TouchArea {
+                        clicked => { root.clear-all(); }
+                    }
+                }
+                for col[c] in root.columns: Rectangle {
+                    width: Theme.cell-w;
+                    border-radius: Theme.radius-small;
+                    background: col-ta.pressed ? Theme.pressed : col.active ? Theme.accent.with-alpha(0.14) : col-ta.has-hover ? #1d1d20 : Theme.panel;
+                    border-width: 1px;
+                    border-color: col.active ? Theme.accent : Theme.separator;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        Path {
+                            width: 7px;
+                            height: 8px;
+                            y: (parent.height - self.height) / 2;
+                            viewbox-width: 7;
+                            viewbox-height: 8;
+                            commands: "M 0 0 L 7 4 L 0 8 Z";
+                            fill: col.active ? Theme.accent : Theme.text-dim;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: col.name;
+                            color: col.active ? Theme.accent : Theme.text;
+                            font-size: Theme.font-small;
+                            font-weight: 600;
+                            letter-spacing: 0.4px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if c < 9: Text {
+                            text: c + 1;
+                            color: col.active ? Theme.accent : Theme.text-faint;
+                            font-size: Theme.font-small;
+                            vertical-alignment: center;
+                        }
+                    }
+                    col-ta := TouchArea {
+                        clicked => { root.column-clicked(c); }
+                    }
+                    MidiSpot {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        midi-id: "column:" + c;
+                    }
+                }
+                FlatButton {
+                    text: "+";
+                    width: 28px;
+                    height: Theme.header-h;
+                    clicked => { root.add-column(); }
+                }
+            }
+
+            // Layers, top of the mix first.
+            for layer in root.layers: HorizontalLayout {
+                spacing: Theme.gap;
+                alignment: start;
+                height: Theme.cell-h;
+                LayerStrip {
+                    data: layer;
+                    blend-modes: root.blend-modes;
+                    select => { root.layer-selected(layer.index); }
+                    opacity-changed(v) => { root.layer-opacity(layer.index, v); }
+                    blend(i) => { root.layer-blend(layer.index, i); }
+                    bypass => { root.layer-bypass(layer.index); }
+                    solo => { root.layer-solo(layer.index); }
+                    clear => { root.layer-clear(layer.index); }
+                    dropped(item, copy) => { Drag.dropped-on-layer(item, layer.index, copy); }
+                }
+                for cell[c] in layer.cells: ClipCell {
+                    data: cell;
+                    slot-id: "clip:" + layer.index + ":" + c;
+                    dropped(item, copy) => { Drag.dropped-on-slot(item, layer.index, c, copy); }
+                    midi-id: cell.filled ? "clip:" + layer.index + ":" + c : "";
+                    clicked => { root.cell-clicked(layer.index, c); }
+                    pressed => { root.cell-pressed(layer.index, c); }
+                    released => { root.cell-released(layer.index, c); }
+                    right-clicked => { root.cell-right-clicked(layer.index, c); }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                FlatButton {
+                    text: "+ Layer";
+                    width: Theme.strip-w;
+                    clicked => { root.add-layer(); }
+                }
+            }
+        }
+    }
+}
+
+/// Deck tabs under the grid. Click to open a deck, double-click to rename it.
+component DeckTabs inherits Rectangle {
+    in property <[DeckData]> decks;
+    callback clicked(int);
+    callback add();
+    callback renamed(int, string);
+    callback remove(int);
+    property <int> editing: -1;
+
+    height: 28px;
+
+    HorizontalLayout {
+        spacing: Theme.gap;
+        alignment: start;
+        for deck[i] in root.decks: Rectangle {
+            width: 130px;
+            border-radius: Theme.radius;
+            background: deck.active ? Theme.accent.with-alpha(0.14) : tab-ta.has-hover ? #1d1d20 : Theme.panel-2;
+            border-width: 1px;
+            border-color: deck.active ? Theme.accent : Theme.border;
+
+            tab-ta := TouchArea {
+                clicked => { root.clicked(i); }
+                double-clicked => { root.editing = i; }
+            }
+            if root.editing != i: Text {
+                x: 10px;
+                width: parent.width - (deck.active && root.decks.length > 1 ? 34px : 20px);
+                text: deck.name;
+                color: deck.active ? Theme.accent : Theme.text;
+                font-size: 12px;
+                font-weight: deck.active ? 600 : 500;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.editing == i: LineEdit {
+                x: 2px;
+                width: parent.width - 4px;
+                height: parent.height - 4px;
+                font-size: 11px;
+                text: deck.name;
+                init => { self.focus(); self.select-all(); }
+                accepted(t) => { root.renamed(i, t); root.editing = -1; }
+            }
+            if deck.active && root.decks.length > 1 && root.editing != i: Rectangle {
+                x: parent.width - 22px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: close-ta.has-hover ? Theme.chosen : transparent;
+                CloseIcon {
+                    size: 8px;
+                    color: close-ta.has-hover ? Theme.text : Theme.accent;
+                }
+                close-ta := TouchArea {
+                    clicked => { root.remove(i); }
+                }
+            }
+        }
+        FlatButton {
+            text: "+ Deck";
+            height: 28px;
+            clicked => { root.add(); }
+        }
+    }
+}
+
+component Toolbar inherits Rectangle {
+    in property <string> comp-name;
+    in property <float> bpm;
+    in property <float> beat;
+    in property <bool> output-open;
+    in property <int> missing-media;
+    in property <bool> audio-on;
+    in property <bool> link-available;
+    in property <bool> link-on;
+    in property <int> link-peers;
+    in property <bool> clock-on;
+    in property <bool> clock-waiting;
+    in property <string> clock-port;
+    // openDJ: on, connected, and the phrase it's in ("DROP 5/16") with its track.
+    in property <bool> opendj-on;
+    in property <bool> opendj-connected;
+    in property <string> opendj-phrase;
+    in property <string> opendj-track;
+    in property <bool> midi-on;
+    in property <int> layout;
+    callback layout-picked(int);
+    // Automix is playing; shown as a chip (click stops it) outside the Player layout.
+    in property <bool> automix-on;
+    callback automix-stop();
+    callback audio-toggle();
+    callback link-toggle();
+    callback clock-toggle();
+    callback midi-toggle();
+    callback tap();
+    callback nudge-bpm(float);
+    callback toggle-output();
+    callback fullscreen-output();
+    callback open-mapping();
+    callback new-comp();
+    callback open-comp();
+    callback save-comp();
+    // Undo and redo of composition edits, with what they would take back.
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <string> undo-label;
+    in property <string> redo-label;
+    callback undo();
+    callback redo();
+    /// What the hovered Undo or Redo button would do, for the status bar.
+    out property <string> hint: undo-btn.hovered ? (root.can-undo ? "Undo " + root.undo-label + " (Cmd+Z)" : "Nothing to undo")
+        : redo-btn.hovered ? (root.can-redo ? "Redo " + root.redo-label + " (Cmd+Shift+Z)" : "Nothing to redo") : "";
+    callback relink-media();
+    callback open-settings();
+    /// Room on the left for the macOS window buttons, which sit on this bar.
+    in property <length> titlebar-inset;
+    callback toggle-maximized();
+
+    height: 48px;
+    background: Theme.bg;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.separator;
+    }
+
+    // The bar doubles as the window's title bar: drag empty space to move the window,
+    // double-click it to zoom. Buttons on top of it take their clicks first.
+    WindowMoveArea {
+        TouchArea {
+            double-clicked => { root.toggle-maximized(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px + root.titlebar-inset;
+        padding-right: 10px;
+        spacing: 10px;
+        alignment: stretch;
+
+        // Layout menu (Mixer, Player, Synthesis), at the top left as in openDJ.
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            LayoutPicker {
+                current: root.layout;
+                picked(i) => { root.layout-picked(i); }
+            }
+        }
+        if root.automix-on && root.layout != Layouts.player: HorizontalLayout {
+            horizontal-stretch: 0;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            FlatButton {
+                text: "AUTOMIX ■";
+                active: true;
+                clicked => { root.automix-stop(); }
+            }
+        }
+
+        // The logo: the Diamond Pulse mark in the accent and "openVJ" in openDJ's letterforms.
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 7px;
+            BrandMark {
+                y: (parent.height - self.height) / 2;
+            }
+            Wordmark {
+                height: 17px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        // Audio input.
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 6px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            FlatButton {
+                text: root.audio-on ? "AUDIO ●" : "AUDIO";
+                active: root.audio-on;
+                clicked => { root.audio-toggle(); }
+            }
+            BandMeters {
+                bar-height: 24px;
+                opacity: root.audio-on ? 1 : 0.4;
+            }
+            FlatButton {
+                text: root.midi-on ? "MIDI ●" : "MIDI";
+                active: root.midi-on;
+                clicked => { root.midi-toggle(); }
+            }
+            // MIDI map mode (Cmd/Ctrl+M): click a control, then move a knob.
+            FlatButton {
+                text: "MAP";
+                active: MidiLearn.on;
+                clicked => { MidiLearn.toggle(); }
+            }
+        }
+
+        Rectangle {
+            width: 1px;
+            background: Theme.border;
+        }
+
+        // Tempo.
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 6px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            Rectangle {
+                width: link-label.preferred-width + 16px;
+                border-radius: Theme.radius;
+                background: root.link-on ? Theme.link.with-alpha(0.14) : link-ta.has-hover && root.link-available ? #1d1d20 : Theme.panel-2;
+                border-width: 1px;
+                border-color: root.link-on ? Theme.link : Theme.border;
+                opacity: root.link-available ? 1 : 0.4;
+                link-label := Text {
+                    text: root.link-on ? "LINK " + root.link-peers : "LINK";
+                    color: root.link-on ? Theme.link : Theme.text;
+                    font-size: Theme.font-body;
+                    font-weight: 700;
+                }
+                link-ta := TouchArea {
+                    enabled: root.link-available;
+                    clicked => { root.link-toggle(); }
+                }
+            }
+            // MIDI clock in: tempo follows a groovebox or DAW. Dimmed while it waits for clock.
+            FlatButton {
+                text: root.clock-on ? (root.clock-waiting ? "CLOCK …" : "CLOCK ●") : "CLOCK";
+                active: root.clock-on;
+                opacity: root.clock-on && root.clock-waiting ? 0.6 : 1;
+                clicked => { root.clock-toggle(); }
+            }
+            // openDJ's phrase and bar, while the link is on. Dimmed while openDJ isn't heard.
+            if root.opendj-on: Rectangle {
+                width: dj-label.preferred-width + 16px;
+                border-radius: Theme.radius;
+                background: root.opendj-connected ? Theme.accent.with-alpha(0.14) : Theme.panel-2;
+                border-width: 1px;
+                border-color: root.opendj-connected ? Theme.accent : Theme.border;
+                opacity: root.opendj-connected ? 1 : 0.6;
+                dj-label := Text {
+                    text: !root.opendj-connected ? "openDJ …" : root.opendj-phrase != "" ? root.opendj-phrase : "openDJ";
+                    color: root.opendj-connected ? Theme.accent : Theme.text;
+                    font-size: Theme.font-body;
+                    font-weight: 700;
+                }
+                TouchArea {
+                    clicked => { root.open-settings(); }
+                }
+            }
+            FlatButton {
+                text: "−";
+                width: 24px;
+                enabled: !root.clock-on;
+                clicked => { root.nudge-bpm(-1); }
+            }
+            Rectangle {
+                width: 78px;
+                border-radius: Theme.radius;
+                background: Theme.track;
+                border-width: 1px;
+                border-color: Theme.separator;
+                Text {
+                    text: (round(root.bpm * 10) / 10) + " BPM";
+                    color: Theme.text;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+            }
+            FlatButton {
+                text: "+";
+                width: 24px;
+                enabled: !root.clock-on;
+                clicked => { root.nudge-bpm(1); }
+            }
+            FlatButton {
+                text: "TAP";
+                width: 44px;
+                enabled: !root.clock-on;
+                midi-id: "tap";
+                clicked => { root.tap(); }
+            }
+            for i in 4: Rectangle {
+                width: 8px;
+                height: 8px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: mod(floor(root.beat), 4) == i ? Theme.accent.with-alpha(1 - 0.7 * (root.beat - floor(root.beat))) : Theme.chosen;
+            }
+        }
+
+        Rectangle {
+            width: 1px;
+            background: Theme.border;
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 6px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            FlatButton {
+                text: "New";
+                clicked => { root.new-comp(); }
+            }
+            FlatButton {
+                text: "Open…";
+                clicked => { root.open-comp(); }
+            }
+            FlatButton {
+                text: "Save";
+                clicked => { root.save-comp(); }
+            }
+            undo-btn := FlatButton {
+                text: "Undo";
+                enabled: root.can-undo;
+                clicked => { root.undo(); }
+            }
+            redo-btn := FlatButton {
+                text: "Redo";
+                enabled: root.can-redo;
+                clicked => { root.redo(); }
+            }
+            if root.missing-media > 0: FlatButton {
+                text: "Find media (\{root.missing-media} missing)…";
+                clicked => { root.relink-media(); }
+            }
+            Rectangle {
+                width: 6px;
+            }
+            FlatButton {
+                text: root.output-open ? "Output window ●" : "Output window";
+                active: root.output-open;
+                clicked => { root.toggle-output(); }
+            }
+            FlatButton {
+                text: "Fullscreen";
+                clicked => { root.fullscreen-output(); }
+            }
+            FlatButton {
+                text: "Mapping";
+                clicked => { root.open-mapping(); }
+            }
+            // Settings (also Ctrl/Cmd + ,).
+            Rectangle {
+                width: 28px;
+                border-radius: Theme.radius;
+                background: gear-ta.pressed ? Theme.pressed : gear-ta.has-hover ? #1d1d20 : Theme.panel-2;
+                border-width: 1px;
+                border-color: Theme.border;
+                GearIcon {
+                    color: gear-ta.has-hover ? Theme.text : Theme.text-dim;
+                }
+                gear-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.open-settings(); }
+                }
+            }
+        }
+    }
+}
+
+component Browser inherits Rectangle {
+    in property <[BrowserItem]> inputs;
+    in property <string> inputs-hint;
+    in property <[BrowserItem]> files;
+    in property <string> effects-hint;
+    in property <string> milk-hint;
+    in property <string> layer-name;
+    in property <string> group-name;
+    in property <bool> clip-selected;
+    in property <string> path;
+    in-out property <int> tab;
+    callback input-clicked(int);
+    callback input-double-clicked(int);
+    callback refresh-inputs();
+    callback file-clicked(int);
+    callback file-double-clicked(int);
+    callback open-effects-folder();
+    callback open-milk-folder();
+    callback go-up();
+    callback choose-folder();
+
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.separator;
+    border-radius: Theme.radius;
+
+    // Hairline under the tabs, edge to edge.
+    Rectangle {
+        y: 38px;
+        height: 1px;
+        background: Theme.separator;
+    }
+
+    VerticalLayout {
+        padding: 8px;
+        padding-top: 0;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 2px;
+            height: 38px;
+            TabButton {
+                text: "Sources";
+                height: 38px;
+                active: root.tab == 0;
+                clicked => { root.tab = 0; }
+            }
+            TabButton {
+                text: "Effects";
+                height: 38px;
+                active: root.tab == 2;
+                clicked => { root.tab = 2; }
+            }
+            TabButton {
+                text: "Files";
+                height: 38px;
+                active: root.tab == 1;
+                clicked => { root.tab = 1; }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            if root.tab != 1: FlatButton {
+                y: 7px;
+                text: Lib.expanded ? "Collapse (Tab)" : "Expand (Tab)";
+                active: Lib.expanded;
+                clicked => { Lib.toggle-expanded(); }
+            }
+            Text {
+                text: root.tab == 2 ? "click = preview · drag onto a clip or layer" : root.tab == 0 ? "click = preview · drag onto a slot or layer" : "drag a file onto a slot · double-click = selected slot";
+                color: Theme.text-faint;
+                font-size: 10px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if root.tab == 0: VerticalLayout {
+            spacing: 6px;
+            if Lib.expanded: Text {
+                vertical-stretch: 1;
+                text: "The library is open above. Tab or Esc closes it.";
+                color: Theme.text-faint;
+                font-size: Theme.font-body;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if !Lib.expanded: LibraryPanel {
+                vertical-stretch: 1;
+                clip-selected: root.clip-selected;
+            }
+            // Live inputs aren't library items: they come and go with the hardware.
+            HorizontalLayout {
+                height: 24px;
+                spacing: 4px;
+                PanelTitle {
+                    text: "INPUTS";
+                    vertical-alignment: center;
+                }
+                // The first input is always the Layer Router; the hint shows when there are
+                // no cameras or Syphon servers besides it.
+                for item[i] in root.inputs: Rectangle {
+                    max-width: 140px;
+                    min-width: input-btn.min-width;
+                    DragSource {
+                        item: "input:" + i;
+                        label: item.name;
+                        input-btn := FlatButton {
+                            width: parent.width;
+                            height: parent.height;
+                            text: item.name;
+                            active: item.picked;
+                            tint: Theme.kind-color(item.kind);
+                            clicked => { root.input-clicked(i); }
+                        }
+                    }
+                }
+                if root.inputs.length <= 1: Text {
+                    horizontal-stretch: 1;
+                    text: root.inputs-hint;
+                    color: Theme.text-faint;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if root.inputs.length > 1: Rectangle {
+                    horizontal-stretch: 1;
+                }
+                FlatButton {
+                    text: "Refresh";
+                    clicked => { root.refresh-inputs(); }
+                }
+                FlatButton {
+                    text: "Shadertoy…";
+                    clicked => { Shadertoy.open = true; }
+                }
+                FlatButton {
+                    text: "MilkDrop…";
+                    clicked => { MilkPack.open = true; }
+                }
+            }
+        }
+
+        if root.tab == 2: VerticalLayout {
+            spacing: 6px;
+            if Lib.expanded: Text {
+                vertical-stretch: 1;
+                text: "The library is open above. Tab or Esc closes it.";
+                color: Theme.text-faint;
+                font-size: Theme.font-body;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if !Lib.expanded: LibraryPanel {
+                vertical-stretch: 1;
+                is-effects: true;
+                clip-selected: root.clip-selected;
+                group-selected: root.group-name != "";
+            }
+            HorizontalLayout {
+                height: 24px;
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.effects-hint;
+                    color: Theme.text-faint;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                FlatButton {
+                    text: "Open folder";
+                    clicked => { root.open-effects-folder(); }
+                }
+            }
+        }
+
+        if root.tab == 1: VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 4px;
+                FlatButton {
+                    text: "↑";
+                    width: 28px;
+                    clicked => { root.go-up(); }
+                }
+                Rectangle {
+                    border-radius: Theme.radius;
+                    background: Theme.track;
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        text: root.path;
+                        color: Theme.text-dim;
+                        font-size: 11px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+                FlatButton {
+                    text: "Folder…";
+                    clicked => { root.choose-folder(); }
+                }
+            }
+            if root.files.length == 0: Text {
+                text: "No folders or media files here. Images: png jpg gif webp bmp · Video: mov mp4 mkv webm avi…";
+                color: Theme.text-faint;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+            ListView {
+                for item[i] in root.files: Rectangle {
+                    height: 26px;
+                    border-radius: Theme.radius-small;
+                    background: item.picked ? Theme.accent-dim : file-ta.has-hover ? Theme.raised : mod(i, 2) == 0 ? #161819 : transparent;
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 8px;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 30px;
+                            height: 14px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 3px;
+                            background: item.kind == "dir" ? Theme.raised : Theme.kind-color(item.kind);
+                            Text {
+                                text: Theme.kind-label(item.kind);
+                                color: item.kind == "dir" ? Theme.text-dim : #000;
+                                font-size: 8px;
+                                font-weight: 800;
+                            }
+                        }
+                        Text {
+                            text: item.name;
+                            color: Theme.text;
+                            font-size: 12px;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            horizontal-stretch: 0;
+                            text: item.detail;
+                            color: Theme.text-faint;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    DragSource {
+                        enabled: item.kind != "dir";
+                        item: "file:" + i;
+                        label: item.name;
+                        file-ta := TouchArea {
+                            clicked => { root.file-clicked(i); }
+                            double-clicked => { root.file-double-clicked(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Shown under the toolbar in MIDI map mode: what is selected, and its range and behaviour.
+component MidiMapBar inherits Rectangle {
+    height: 36px;
+    background: Theme.accent.with-alpha(0.10);
+    border-width: 1px;
+    border-color: Theme.accent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        Text {
+            text: "MIDI MAP";
+            color: Theme.accent;
+            font-size: Theme.font-small;
+            font-weight: 800;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: MidiLearn.detail;
+            color: Theme.text;
+            font-size: Theme.font-body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if MidiLearn.has-behaviour: HorizontalLayout {
+            spacing: 4px;
+            for b[i] in MidiLearn.behaviours: FlatButton {
+                text: b;
+                active: MidiLearn.behaviour == i;
+                clicked => { MidiLearn.behaviour-picked(i); }
+            }
+        }
+        if MidiLearn.has-mapping && MidiLearn.ranged: Fader {
+            width: 150px;
+            y: (parent.height - self.height) / 2;
+            label: "Min";
+            label-width: 28px;
+            reset-value: 0;
+            value: MidiLearn.min;
+            changed(v) => { MidiLearn.range(v, MidiLearn.max); }
+        }
+        if MidiLearn.has-mapping && MidiLearn.ranged: Fader {
+            width: 150px;
+            y: (parent.height - self.height) / 2;
+            label: "Max";
+            label-width: 28px;
+            reset-value: 1;
+            value: MidiLearn.max;
+            changed(v) => { MidiLearn.range(MidiLearn.min, v); }
+        }
+        if MidiLearn.has-mapping: FlatButton {
+            text: "Remove";
+            clicked => { MidiLearn.forget(); }
+        }
+        FlatButton {
+            text: "Done";
+            primary: true;
+            clicked => { MidiLearn.toggle(); }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "openVJ";
+    preferred-width: 1600px;
+    preferred-height: 960px;
+    min-width: 1180px;
+    min-height: 760px;
+    background: Theme.bg;
+    default-font-size: 12px;
+    default-font-family: Theme.font-family;
+
+    // Grid.
+    in property <[LayerData]> layers;
+    in property <[ColumnData]> columns;
+    in property <[DeckData]> decks;
+    callback deck-clicked(int);
+    callback deck-add();
+    callback deck-renamed(int, string);
+    callback deck-remove(int);
+    in property <[string]> blend-modes;
+
+    // Monitors and transport.
+    in property <image> output-image;
+    in property <image> preview-image;
+    in property <string> preview-label;
+    in property <string> comp-name;
+    in property <string> comp-info;
+    in property <float> bpm;
+    in property <float> beat;
+    in property <float> master;
+    in property <float> live-master;
+    in property <bool> output-open;
+    in property <string> mapping-status;
+    in property <bool> mapped;
+    in property <bool> test-card;
+    in property <bool> syphon-available;
+    in property <bool> syphon-on;
+    in property <bool> syphon-receiving;
+    in property <string> syphon-error;
+    callback syphon-toggle();
+    in property <int> missing-media;
+    in property <string> status;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <string> undo-label;
+    in property <string> redo-label;
+    callback undo();
+    callback redo();
+    in property <string> app-version;
+    in property <string> fps;
+
+    // Audio and tempo sync.
+    in property <bool> audio-on;
+    in property <[string]> audio-devices;
+    in property <int> audio-device-index;
+    in property <string> audio-status;
+    in property <bool> link-available;
+    in property <bool> link-on;
+    in property <int> link-peers;
+    in property <bool> clock-on;
+    in property <bool> clock-waiting;
+    in property <string> clock-port;
+    in property <bool> opendj-on;
+    in property <bool> opendj-connected;
+    in property <string> opendj-phrase;
+    in property <string> opendj-track;
+    callback opendj-toggle();
+    in property <bool> osc-in-on;
+    in property <bool> osc-out-on;
+    in property <string> osc-in-port;
+    in property <string> osc-out-to;
+    callback osc-in-toggle();
+    callback osc-out-toggle();
+    callback osc-in-port-edited(string);
+    callback osc-out-edited(string);
+    in property <bool> midi-on;
+    in property <string> midi-status;
+    in property <string> midi-preset;
+    in property <bool> midi-has-mappings;
+    in property <string> midi-last;
+
+    // Browser.
+    in property <[BrowserItem]> inputs;
+    in property <string> inputs-hint;
+    in property <[BrowserItem]> files;
+    in property <string> effects-hint;
+    in property <string> milk-hint;
+    in property <string> browser-path;
+    in-out property <int> browser-tab;
+    changed browser-tab => { Lib.filters-changed(); }
+
+    // Properties dock.
+    in-out property <int> props-tab;
+    in property <[ParamData]> comp-params;
+    in property <[ParamData]> audio-params;
+    in property <[EffectData]> comp-effects;
+    in property <bool> layer-valid;
+    in property <string> layer-title;
+    in-out property <string> layer-name;
+    in property <int> layer-blend-value;
+    in property <[ParamData]> layer-params;
+    in property <[EffectData]> layer-effects;
+    in property <[EffectData]> layer-transform;
+    in property <[EffectData]> clip-effects;
+    in property <[EffectData]> clip-transform;
+    in property <string> layer-side;
+    in property <[string]> group-choices;
+    in property <int> layer-group-choice;
+    in property <bool> group-valid;
+    in-out property <string> group-name;
+    in property <string> group-title;
+    in property <int> group-blend-value;
+    in property <bool> group-bypass;
+    in property <bool> group-solo;
+    in property <[ParamData]> group-params;
+    in property <[EffectData]> group-effects;
+    in property <[string]> crossfade-curves;
+    in property <int> crossfade-curve;
+    in property <float> crossfader;
+    in property <float> live-crossfader;
+    in property <[string]> play-modes;
+    in property <int> clip-play-mode;
+    in property <[string]> autopilot-modes;
+    in property <[string]> router-inputs;
+    in property <int> clip-router-input: -1;
+    in property <int> clip-autopilot;
+    in property <[string]> trigger-styles;
+    in property <int> clip-trigger;
+    in property <bool> clip-synced;
+    in property <bool> clip-valid;
+    in property <string> clip-title;
+    in property <string> clip-kind;
+    in property <string> clip-detail;
+    in property <string> clip-path;
+    in property <string> clip-source-url;
+    in-out property <string> clip-name;
+    in property <[ParamData]> clip-params;
+
+    callback cell-clicked(int, int);
+    callback cell-pressed(int, int);
+    callback cell-released(int, int);
+    callback cell-right-clicked(int, int);
+    callback column-clicked(int);
+    callback layer-selected(int);
+    callback layer-opacity(int, float);
+    callback layer-blend(int, int);
+    callback layer-bypass(int);
+    callback layer-solo(int);
+    callback layer-clear(int);
+    callback clear-all();
+    callback add-layer();
+    callback add-column();
+    callback remove-layer();
+
+    callback tap();
+    callback nudge-bpm(float);
+    callback master-changed(float);
+    callback toggle-output();
+    callback fullscreen-output();
+    callback open-mapping();
+    callback import-mapping();
+    callback clear-mapping();
+    callback toggle-test-card();
+    callback new-comp();
+    callback open-comp();
+    callback save-comp();
+    callback relink-media();
+    callback audio-toggle();
+    callback audio-pick(int);
+    callback link-toggle();
+    callback clock-toggle();
+    callback midi-toggle();
+    callback midi-import();
+    callback midi-clear();
+
+    callback input-clicked(int);
+    callback input-double-clicked(int);
+    callback refresh-inputs();
+    callback file-clicked(int);
+    callback file-double-clicked(int);
+    callback browser-up();
+    callback browser-choose-folder();
+
+    // Parameters are addressed by (scope, owner, index); see Scope and app.rs.
+    callback param-set(int, int, int, float);
+    callback param-mod(int, int, int, int);
+    callback param-mod-amount(int, int, int, float);
+    callback param-mod-tempo(int, int, int, int);
+    callback open-effects-folder();
+    callback open-milk-folder();
+    callback effect-toggle(int, int);
+    callback effect-remove(int, int);
+    callback effect-move(int, int, int);
+
+    callback clip-renamed(string);
+    callback clip-remove();
+    callback clip-restart();
+    callback layer-renamed(string);
+    callback clip-play-mode-picked(int);
+    callback clip-autopilot-picked(int);
+    callback clip-router-input-picked(int);
+    callback clip-trigger-picked(int);
+    callback clip-synced-picked(bool);
+    callback layer-side-picked(int);
+    callback layer-group-picked(int);
+    callback group-renamed(string);
+    callback group-blend(int);
+    callback group-bypass-toggled();
+    callback group-solo-toggled();
+    callback group-ungroup();
+    callback crossfade-curve-picked(int);
+
+    // Returns true if the key was handled.
+    callback key(string) -> bool;
+
+    public function focus-keys() {
+        keys.focus();
+    }
+
+    // Which layout fills the window (see Layouts in layouts.slint).
+    in-out property <int> layout;
+    // Called after the layout changes, so the app can remember it.
+    callback layout-changed(int);
+
+    // Player layout (layouts.slint).
+    in property <string> playlist-name;
+    in property <string> playlist-info;
+    in property <[PresetRow]> playlist-rows;
+    in property <bool> automix-on;
+    in property <[string]> playlist-length-names;
+    in property <[string]> playlist-length-headings;
+    in property <int> playlist-length;
+    in property <[string]> playlist-style-names;
+    in property <int> playlist-style;
+    in property <[string]> playlist-play-names;
+    in property <bool> playlist-shuffle;
+    in property <bool> playlist-repeat;
+    in property <string> selected-clip-name;
+    callback automix-toggle();
+    callback automix-next();
+    callback playlist-add-selected();
+    callback playlist-remove(int);
+    callback playlist-move(int, int);
+    callback playlist-play-for(int, int);
+    callback playlist-length-picked(int);
+    callback playlist-style-picked(int);
+    callback playlist-shuffle-toggled();
+    callback playlist-repeat-toggled();
+    callback playlist-new();
+    callback playlist-open();
+    callback playlist-save();
+    callback clip-to-playlist();
+
+    // Synthesis layout (synthesis.slint).
+    in property <[SynthLayer]> synth-layers;
+    in property <[ParamData]> macro-params;
+    in property <[int]> macro-counts;
+    callback synth-focus(int);
+    // Synthesis group tools: (scope, owner, op) for a section, (row, op) for a row.
+    callback synth-group(int, int, int);
+    callback synth-row(int, int);
+    callback synth-touch(int, int);
+    in property <bool> synth-source-locked;
+    in property <[bool]> synth-fx-locked;
+    in property <bool> synth-scene-locked;
+    in property <[bool]> synth-meta-locked;
+    in property <bool> synth-meta-row-locked;
+    // The selected layer's META look, as a one-effect chain.
+    in property <[EffectData]> layer-look;
+    in property <[bool]> synth-media-locked;
+    // The focused layer's media overlay, and the media browser.
+    in property <bool> overlay-valid;
+    in property <string> overlay-name;
+    in property <image> overlay-thumb;
+    in property <bool> overlay-has-thumb;
+    in property <bool> overlay-playing;
+    in property <float> overlay-progress;
+    in property <bool> overlay-has-length;
+    in property <int> overlay-blend;
+    in property <int> overlay-play-mode;
+    in property <[ParamData]> overlay-params;
+    in property <[EffectData]> overlay-look;
+    in property <[string]> media-chips;
+    in property <int> media-chip;
+    in property <bool> media-locked;
+    in property <[MediaTile]> media-items;
+    callback overlay-pick(int);
+    callback overlay-clear();
+    callback overlay-transport(int);
+    callback overlay-scrub(float);
+    callback overlay-play-mode-picked(int);
+    callback overlay-blend-picked(int);
+    callback media-chip-picked(int);
+    callback media-lock();
+    callback media-refresh();
+    callback media-add-folder();
+    callback media-remove-folder(int);
+    callback macro-toggle(int, int, int, int);
+    callback macro-clear(int);
+    public function set-layout(i: int) {
+        if (i != root.layout) {
+            root.layout = i;
+            root.layout-changed(i);
+        }
+    }
+
+    // On macOS the system title bar is hidden and the window buttons overlay the toolbar.
+    in property <length> titlebar-inset;
+    callback toggle-maximized();
+
+    // Settings window (settings.slint).
+    in-out property <bool> settings-open;
+    in-out property <int> settings-page;
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == "," && (e.modifiers.control || e.modifiers.meta)) {
+                if (root.settings-open) {
+                    root.settings-open = false;
+                } else {
+                    root.settings-open = true;
+                }
+                return accept;
+            }
+            if ((e.modifiers.control || e.modifiers.meta) && (e.text == "1" || e.text == "2" || e.text == "3" || e.text == "4")) {
+                root.set-layout(e.text == "1" ? 0 : e.text == "2" ? 1 : e.text == "3" ? 2 : 3);
+                return accept;
+            }
+            if (root.layout == Layouts.discover && !root.settings-open && !e.modifiers.control && !e.modifiers.meta && Disc.key(e.text)) {
+                return accept;
+            }
+            if (e.text == Key.Tab && root.layout == Layouts.mixer && !root.settings-open) {
+                Lib.toggle-expanded();
+                return accept;
+            }
+            if (root.settings-open && e.text == Key.Escape) {
+                root.settings-open = false;
+                return accept;
+            }
+            if ((e.modifiers.control || e.modifiers.meta) && (e.text == "z" || e.text == "Z")) {
+                if (e.modifiers.shift) {
+                    root.redo();
+                } else {
+                    root.undo();
+                }
+                return accept;
+            }
+            if ((e.modifiers.control || e.modifiers.meta) && (e.text == "m" || e.text == "M")) {
+                MidiLearn.toggle();
+                return accept;
+            }
+            if (MidiLearn.on && (e.text == Key.Delete || e.text == Key.Backspace)) {
+                MidiLearn.forget();
+                return accept;
+            }
+            if (MidiLearn.on && e.text == Key.Escape) {
+                MidiLearn.toggle();
+                return accept;
+            }
+            if (root.key(e.text)) {
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            toolbar := Toolbar {
+                comp-name: root.comp-name;
+                bpm: root.bpm;
+                beat: root.beat;
+                output-open: root.output-open;
+                missing-media: root.missing-media;
+                audio-on: root.audio-on;
+                link-available: root.link-available;
+                link-on: root.link-on;
+                link-peers: root.link-peers;
+                clock-on: root.clock-on;
+                clock-waiting: root.clock-waiting;
+                clock-port: root.clock-port;
+                opendj-on: root.opendj-on;
+                opendj-connected: root.opendj-connected;
+                opendj-phrase: root.opendj-phrase;
+                opendj-track: root.opendj-track;
+                midi-on: root.midi-on;
+                layout: root.layout;
+                layout-picked(i) => { root.set-layout(i); keys.focus(); }
+                automix-on: root.automix-on;
+                automix-stop => { root.automix-toggle(); }
+                audio-toggle => { root.audio-toggle(); }
+                link-toggle => { root.link-toggle(); }
+                clock-toggle => { root.clock-toggle(); }
+                midi-toggle => { root.midi-toggle(); }
+                tap => { root.tap(); }
+                nudge-bpm(d) => { root.nudge-bpm(d); }
+                toggle-output => { root.toggle-output(); }
+                fullscreen-output => { root.fullscreen-output(); }
+                open-mapping => { root.open-mapping(); }
+                new-comp => { root.new-comp(); }
+                open-comp => { root.open-comp(); }
+                save-comp => { root.save-comp(); }
+                can-undo: root.can-undo;
+                can-redo: root.can-redo;
+                undo-label: root.undo-label;
+                redo-label: root.redo-label;
+                undo => { root.undo(); }
+                redo => { root.redo(); }
+                relink-media => { root.relink-media(); }
+                open-settings => { root.settings-open = true; }
+                titlebar-inset: root.titlebar-inset;
+                toggle-maximized => { root.toggle-maximized(); }
+            }
+
+            if root.layout == Layouts.player: PlayerLayout {
+                vertical-stretch: 1;
+                output-image: root.output-image;
+                hover-image: root.preview-image;
+                playlist-name: root.playlist-name;
+                info: root.playlist-info;
+                rows: root.playlist-rows;
+                live: root.automix-on;
+                length-names: root.playlist-length-names;
+                length-headings: root.playlist-length-headings;
+                length: root.playlist-length;
+                style-names: root.playlist-style-names;
+                style: root.playlist-style;
+                play-names: root.playlist-play-names;
+                shuffle: root.playlist-shuffle;
+                repeat: root.playlist-repeat;
+                selected-clip: root.selected-clip-name;
+                toggle => { root.automix-toggle(); keys.focus(); }
+                next => { root.automix-next(); keys.focus(); }
+                add-selected => { root.playlist-add-selected(); keys.focus(); }
+                remove(i) => { root.playlist-remove(i); }
+                move(a, b) => { root.playlist-move(a, b); }
+                play-for(i, k) => { root.playlist-play-for(i, k); }
+                length-picked(i) => { root.playlist-length-picked(i); }
+                style-picked(i) => { root.playlist-style-picked(i); }
+                shuffle-toggled => { root.playlist-shuffle-toggled(); }
+                repeat-toggled => { root.playlist-repeat-toggled(); }
+                new => { root.playlist-new(); }
+                open => { root.playlist-open(); }
+                save => { root.playlist-save(); }
+            }
+
+            if MidiLearn.on: MidiMapBar {}
+
+            if root.layout == Layouts.synthesis: SynthesisLayout {
+                vertical-stretch: 1;
+                output-image: root.output-image;
+                preview-image: root.preview-image;
+                layers: root.synth-layers;
+                clip-title: root.clip-title;
+                has-clip: root.clip-valid;
+                macros: root.macro-params;
+                macro-counts: root.macro-counts;
+                clip-params: root.clip-params;
+                clip-effects: root.clip-effects;
+                layer-params: root.layer-params;
+                comp-params: root.comp-params;
+                source-locked: root.synth-source-locked;
+                fx-locked: root.synth-fx-locked;
+                scene-locked: root.synth-scene-locked;
+                meta-locked: root.synth-meta-locked;
+                meta-row-locked: root.synth-meta-row-locked;
+                look: root.layer-look.length > 0 ? root.layer-look[0].params : [];
+                media-locked: root.synth-media-locked;
+                overlay-valid: root.overlay-valid;
+                overlay-name: root.overlay-name;
+                overlay-thumb: root.overlay-thumb;
+                overlay-has-thumb: root.overlay-has-thumb;
+                overlay-playing: root.overlay-playing;
+                overlay-progress: root.overlay-progress;
+                overlay-has-length: root.overlay-has-length;
+                overlay-blend: root.overlay-blend;
+                overlay-play-mode: root.overlay-play-mode;
+                overlay-params: root.overlay-params;
+                overlay-look: root.overlay-look.length > 0 ? root.overlay-look[0].params : [];
+                blend-modes: root.blend-modes;
+                play-modes: root.play-modes;
+                media-chips: root.media-chips;
+                media-chip: root.media-chip;
+                media-browser-locked: root.media-locked;
+                media-items: root.media-items;
+                overlay-pick(i) => { root.overlay-pick(i); }
+                overlay-clear => { root.overlay-clear(); }
+                overlay-transport(op) => { root.overlay-transport(op); }
+                overlay-scrub(at) => { root.overlay-scrub(at); }
+                overlay-play-mode-picked(i) => { root.overlay-play-mode-picked(i); }
+                overlay-blend-picked(i) => { root.overlay-blend-picked(i); }
+                media-chip-picked(i) => { root.media-chip-picked(i); }
+                media-lock => { root.media-lock(); }
+                media-refresh => { root.media-refresh(); }
+                media-add-folder => { root.media-add-folder(); }
+                media-remove-folder(i) => { root.media-remove-folder(i); }
+                focus-layer(l) => { root.synth-focus(l); keys.focus(); }
+                group-tool(s, o, op) => { root.synth-group(s, o, op); }
+                row-tool(r, op) => { root.synth-row(r, op); }
+                group-touch(s, o) => { root.synth-touch(s, o); }
+                param-set(s, o, i, v) => { root.param-set(s, o, i, v); }
+                param-mod(s, o, i, m) => { root.param-mod(s, o, i, m); }
+                macro-toggle(m, s, o, i) => { root.macro-toggle(m, s, o, i); }
+                macro-clear(m) => { root.macro-clear(m); }
+                add-to-playlist => { root.clip-to-playlist(); }
+            }
+
+            if root.layout == Layouts.discover: DiscoverLayout {
+                vertical-stretch: 1;
+                preview-image: root.preview-image;
+            }
+
+            // Mixer: clip grid, with the monitors on the right.
+            if root.layout == Layouts.mixer: HorizontalLayout {
+                vertical-stretch: 1;
+                padding: 8px;
+                spacing: 8px;
+
+                // The expanded library lies over the clip grid. While something is dragged out
+                // of it, it steps aside so the slots and layers underneath take the drop.
+                Rectangle {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                visible: !Lib.expanded || Drag.kind != "";
+                spacing: 6px;
+                ClipGrid {
+                    vertical-stretch: 1;
+                    layers: root.layers;
+                    columns: root.columns;
+                    blend-modes: root.blend-modes;
+                    cell-clicked(l, c) => { root.cell-clicked(l, c); keys.focus(); }
+                    cell-pressed(l, c) => { root.cell-pressed(l, c); }
+                    cell-released(l, c) => { root.cell-released(l, c); }
+                    cell-right-clicked(l, c) => { root.cell-right-clicked(l, c); keys.focus(); }
+                    column-clicked(c) => { root.column-clicked(c); keys.focus(); }
+                    layer-selected(l) => { root.layer-selected(l); keys.focus(); }
+                    layer-opacity(l, v) => { root.layer-opacity(l, v); }
+                    layer-blend(l, b) => { root.layer-blend(l, b); }
+                    layer-bypass(l) => { root.layer-bypass(l); }
+                    layer-solo(l) => { root.layer-solo(l); }
+                    layer-clear(l) => { root.layer-clear(l); }
+                    clear-all => { root.clear-all(); }
+                    add-layer => { root.add-layer(); }
+                    add-column => { root.add-column(); }
+                }
+                DeckTabs {
+                    decks: root.decks;
+                    clicked(i) => { root.deck-clicked(i); keys.focus(); }
+                    add => { root.deck-add(); keys.focus(); }
+                    renamed(i, t) => { root.deck-renamed(i, t); keys.focus(); }
+                    remove(i) => { root.deck-remove(i); keys.focus(); }
+                }
+                }
+                if Lib.expanded: ExpandedLibrary {
+                    width: parent.width;
+                    height: parent.height;
+                    visible: Drag.kind == "";
+                    is-effects: root.browser-tab == 2;
+                    clip-selected: root.clip-valid;
+                    group-selected: root.group-valid;
+                }
+                }
+
+                Rectangle {
+                    width: 360px;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    border-radius: Theme.radius;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 10px;
+                        alignment: start;
+                        Monitor {
+                            title: "PREVIEW";
+                            caption: root.preview-label;
+                            source: root.preview-image;
+                        }
+                        Monitor {
+                            title: "OUTPUT";
+                            title-color: Theme.accent;
+                            caption: root.comp-info;
+                            source: root.output-image;
+                        }
+                        Fader {
+                            height: 24px;
+                            label: "MASTER";
+                            label-width: 60px;
+                            value: root.master;
+                            live: root.live-master;
+                            fill: Theme.accent;
+                            midi-id: "master";
+                            changed(v) => { root.master-changed(v); }
+                        }
+                        // A/B crossfader for layers assigned to a side.
+                        Crossfader {
+                            value: root.crossfader;
+                            live: root.live-crossfader;
+                            changed(v) => { root.param-set(Scope.comp, 0, 3, v); }
+                        }
+                    }
+                }
+            }
+
+            // Mixer: properties dock and browser.
+            if root.layout == Layouts.mixer: HorizontalLayout {
+                height: 318px;
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 8px;
+                spacing: 8px;
+
+                PropertiesPanel {
+                    horizontal-stretch: 1;
+                    tab <=> root.props-tab;
+                    blend-modes: root.blend-modes;
+                    comp-name: root.comp-name;
+                    comp-params: root.comp-params;
+                    audio-params: root.audio-params;
+                    comp-effects: root.comp-effects;
+                    audio-devices: root.audio-devices;
+                    audio-device-index: root.audio-device-index;
+                    audio-on: root.audio-on;
+                    audio-status: root.audio-status;
+                    link-available: root.link-available;
+                    link-on: root.link-on;
+                    link-peers: root.link-peers;
+                    midi-on: root.midi-on;
+                    midi-status: root.midi-status;
+                    midi-preset: root.midi-preset;
+                    midi-has-mappings: root.midi-has-mappings;
+                    midi-last: root.midi-last;
+                    layer-valid: root.layer-valid;
+                    layer-title: root.layer-title;
+                    layer-name <=> root.layer-name;
+                    layer-blend-value: root.layer-blend-value;
+                    layer-params: root.layer-params;
+                    layer-effects: root.layer-effects;
+                    layer-transform: root.layer-transform;
+                    clip-effects: root.clip-effects;
+                    clip-transform: root.clip-transform;
+                    layer-side: root.layer-side;
+                    group-choices: root.group-choices;
+                    layer-group-choice: root.layer-group-choice;
+                    group-valid: root.group-valid;
+                    group-name <=> root.group-name;
+                    group-title: root.group-title;
+                    group-blend-value: root.group-blend-value;
+                    group-bypass: root.group-bypass;
+                    group-solo: root.group-solo;
+                    group-params: root.group-params;
+                    group-effects: root.group-effects;
+                    crossfade-curves: root.crossfade-curves;
+                    crossfade-curve: root.crossfade-curve;
+                    play-modes: root.play-modes;
+                    clip-play-mode: root.clip-play-mode;
+                    autopilot-modes: root.autopilot-modes;
+                    router-inputs: root.router-inputs;
+                    clip-router-input: root.clip-router-input;
+                    clip-autopilot: root.clip-autopilot;
+                    trigger-styles: root.trigger-styles;
+                    clip-trigger: root.clip-trigger;
+                    clip-synced: root.clip-synced;
+                    clip-valid: root.clip-valid;
+                    clip-title: root.clip-title;
+                    clip-kind: root.clip-kind;
+                    clip-detail: root.clip-detail;
+                    clip-path: root.clip-path;
+                    clip-source-url: root.clip-source-url;
+                    clip-name <=> root.clip-name;
+                    clip-params: root.clip-params;
+                    param-set(s, o, i, v) => { root.param-set(s, o, i, v); }
+                    param-mod(s, o, i, m) => { root.param-mod(s, o, i, m); }
+                    param-mod-amount(s, o, i, a) => { root.param-mod-amount(s, o, i, a); }
+                    param-mod-tempo(s, o, i, r) => { root.param-mod-tempo(s, o, i, r); }
+                    effect-toggle(s, i) => { root.effect-toggle(s, i); }
+                    effect-remove(s, i) => { root.effect-remove(s, i); }
+                    effect-move(s, i, d) => { root.effect-move(s, i, d); }
+                    audio-toggle => { root.audio-toggle(); }
+                    audio-pick(i) => { root.audio-pick(i); }
+                    link-toggle => { root.link-toggle(); }
+                    midi-toggle => { root.midi-toggle(); }
+                    midi-import => { root.midi-import(); }
+                    midi-clear => { root.midi-clear(); }
+                    layer-blend(l, b) => { root.layer-blend(l, b); }
+                    layer-renamed(t) => { root.layer-renamed(t); }
+                    layer-clear(l) => { root.layer-clear(l); }
+                    remove-layer => { root.remove-layer(); }
+                    clip-renamed(t) => { root.clip-renamed(t); }
+                    clip-remove => { root.clip-remove(); }
+                    clip-to-playlist => { root.clip-to-playlist(); }
+                    clip-restart => { root.clip-restart(); }
+                    clip-play-mode-picked(i) => { root.clip-play-mode-picked(i); }
+                    clip-autopilot-picked(i) => { root.clip-autopilot-picked(i); }
+                    clip-router-input-picked(i) => { root.clip-router-input-picked(i); }
+                    clip-trigger-picked(i) => { root.clip-trigger-picked(i); }
+                    clip-synced-picked(b) => { root.clip-synced-picked(b); }
+                    layer-side-picked(i) => { root.layer-side-picked(i); }
+                    layer-group-picked(i) => { root.layer-group-picked(i); }
+                    group-renamed(t) => { root.group-renamed(t); }
+                    group-blend(i) => { root.group-blend(i); }
+                    group-bypass-toggled => { root.group-bypass-toggled(); }
+                    group-solo-toggled => { root.group-solo-toggled(); }
+                    group-ungroup => { root.group-ungroup(); }
+                    crossfade-curve-picked(i) => { root.crossfade-curve-picked(i); }
+                    done-editing => { keys.focus(); }
+                }
+
+                Browser {
+                    width: 480px;
+                    inputs: root.inputs;
+                    inputs-hint: root.inputs-hint;
+                    files: root.files;
+                    effects-hint: root.effects-hint;
+                    milk-hint: root.milk-hint;
+                    path: root.browser-path;
+                    group-name: root.group-valid ? root.group-name : "";
+                    clip-selected: root.clip-valid;
+                    tab <=> root.browser-tab;
+                    input-clicked(i) => { root.input-clicked(i); keys.focus(); }
+                    input-double-clicked(i) => { root.input-double-clicked(i); keys.focus(); }
+                    refresh-inputs => { root.refresh-inputs(); keys.focus(); }
+                    file-clicked(i) => { root.file-clicked(i); keys.focus(); }
+                    file-double-clicked(i) => { root.file-double-clicked(i); keys.focus(); }
+                    open-effects-folder => { root.open-effects-folder(); }
+                    open-milk-folder => { root.open-milk-folder(); }
+                    go-up => { root.browser-up(); }
+                    choose-folder => { root.browser-choose-folder(); }
+                }
+            }
+
+            // Status bar.
+            Rectangle {
+                height: 24px;
+                background: Theme.bg;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.separator;
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 16px;
+                    Text {
+                        text: Drag.kind == "effect" ? "● " + Drag.label + ": drop it on a clip, a layer or an effect chain"
+                            : Drag.kind == "clip" ? "● " + Drag.label + ": drop on a slot to move it (swaps with a clip there), hold Ctrl to copy"
+                            : Drag.kind != "" ? "● " + Drag.label + ": drop it on a slot, or on a layer for its first empty slot"
+                            : toolbar.hint != "" ? toolbar.hint
+                            : root.status;
+                        color: Drag.kind != "" ? Theme.accent : Theme.text-dim;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        horizontal-stretch: 0;
+                        text: "1–9 columns · double-click a deck to rename it · right-click selects · map ▾ links a parameter to audio or tempo · Esc×2 clears all";
+                        color: Theme.text-faint;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        horizontal-stretch: 0;
+                        text: root.fps;
+                        color: Theme.text-faint;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Only built while open, so it costs nothing the rest of the time.
+        if root.settings-open: SettingsOverlay {
+            page <=> root.settings-page;
+            app-version: root.app-version;
+            audio-on: root.audio-on;
+            audio-devices: root.audio-devices;
+            audio-device-index: root.audio-device-index;
+            audio-status: root.audio-status;
+            audio-params: root.audio-params;
+            link-available: root.link-available;
+            link-on: root.link-on;
+            link-peers: root.link-peers;
+            opendj-on: root.opendj-on;
+            opendj-connected: root.opendj-connected;
+            opendj-phrase: root.opendj-phrase;
+            opendj-track: root.opendj-track;
+            opendj-toggle => { root.opendj-toggle(); }
+            osc-in-on: root.osc-in-on;
+            osc-out-on: root.osc-out-on;
+            osc-in-port: root.osc-in-port;
+            osc-out-to: root.osc-out-to;
+            osc-in-toggle => { root.osc-in-toggle(); }
+            osc-out-toggle => { root.osc-out-toggle(); }
+            osc-in-port-edited(t) => { root.osc-in-port-edited(t); }
+            osc-out-edited(t) => { root.osc-out-edited(t); }
+            bpm: root.bpm;
+            output-open: root.output-open;
+            mapping-status: root.mapping-status;
+            mapped: root.mapped;
+            test-card: root.test-card;
+            syphon-available: root.syphon-available;
+            syphon-on: root.syphon-on;
+            syphon-receiving: root.syphon-receiving;
+            syphon-error: root.syphon-error;
+            media-folder: root.browser-path;
+            missing-media: root.missing-media;
+            audio-toggle => { root.audio-toggle(); }
+            audio-pick(i) => { root.audio-pick(i); }
+            param-set(s, o, i, v) => { root.param-set(s, o, i, v); }
+            link-toggle => { root.link-toggle(); }
+            toggle-output => { root.toggle-output(); }
+            fullscreen-output => { root.fullscreen-output(); }
+            import-mapping => { root.import-mapping(); }
+            clear-mapping => { root.clear-mapping(); }
+            toggle-test-card => { root.toggle-test-card(); }
+            syphon-toggle => { root.syphon-toggle(); }
+            choose-folder => { root.browser-choose-folder(); }
+            relink-media => { root.relink-media(); }
+            closed => { root.settings-open = false; keys.focus(); }
+        }
+
+        if Shadertoy.open: ShadertoyDialog {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        if MilkPack.open: MilkPackDialog {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}
+
+export component OutputWindow inherits Window {
+    /// The output mapping screen this window shows, if any.
+    in property <string> screen-name;
+    title: root.screen-name == "" ? "openVJ Output" : "openVJ Output · " + root.screen-name;
+    preferred-width: 960px;
+    preferred-height: 540px;
+    background: #000;
+    icon: @image-url("../../../packaging/macos/AppIcon.png");
+    in property <image> frame;
+    /// Sidecar output overlay, driven from openDJ's deck state (app.rs).
+    in property <bool> overlay-on;
+    in property <bool> modern;
+    in property <float> ambient: 0.7;
+    /// 1 normally; dips mid whole-output transition so the picture shows through.
+    in property <float> overlay-fade: 1.0;
+    in property <color> cover-tint;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <string> track-title;
+    in property <string> track-artist;
+    in property <string> lyric-line;
+    in property <string> lyric-next;
+    in property <float> lyric-sung;
+    in property <bool> show-lyrics;
+    /// Karaoke layout (timed lyrics on): replaces the Modern card/look.
+    in property <bool> show-karaoke;
+    in property <int> karaoke-layout;
+    in property <string> lyric-prev;
+    in property <string> karaoke-sung;
+    in property <string> karaoke-word;
+    in property <string> karaoke-rest;
+    in property <float> karaoke-part;
+    in property <float> karaoke-font: 16.0;
+    in property <color> karaoke-accent;
+    in property <bool> karaoke-cover-bg: true;
+    /// While the mapping window is open: slice and mask outlines (SVG path commands in screen
+    /// pixels) and the point being edited, drawn over the output as in Resolume.
+    in property <string> outlines;
+    in property <float> outline-w: 1920;
+    in property <float> outline-h: 1080;
+    in property <bool> show-point;
+    in property <float> point-x;
+    in property <float> point-y;
+    callback toggle-fullscreen();
+    callback exit-fullscreen();
+
+    FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.exit-fullscreen();
+                return accept;
+            }
+            if (e.text == "f" || e.text == "F") {
+                root.toggle-fullscreen();
+                return accept;
+            }
+            return reject;
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.frame;
+            image-fit: contain;
+        }
+        // Fork: at full glow the visuals themselves step aside — black
+        // behind the cover and its glow, so a Modern track at 100% reads
+        // as cover art on black, not cover art over the shader.
+        if root.overlay-on && root.modern && !root.show-karaoke && root.ambient >= 0.999: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #000000;
+            opacity: root.overlay-fade;
+        }
+        // Fork (Modern audio-only look): the whole cover over the whole
+        // screen at low opacity is the soft ambient glow (contain, not
+        // zoomed/cropped); the tint above it deepens the average colour.
+        if root.overlay-on && root.modern && !root.show-karaoke && root.has-cover: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.cover;
+            image-fit: contain;
+            opacity: 0.55 * root.ambient * root.overlay-fade;
+        }
+        if root.overlay-on && root.modern && !root.show-karaoke: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: root.cover-tint.with-alpha(0.5 * root.ambient * root.overlay-fade);
+        }
+        if root.overlay-on && root.modern && !root.show-karaoke && root.has-cover: Image {
+            x: parent.width * 0.02;
+            y: parent.height * 0.12;
+            width: parent.width * 0.34;
+            height: parent.height * 0.64;
+            source: root.cover;
+            image-fit: contain;
+            opacity: root.overlay-fade;
+        }
+        // Fork: the text block takes exactly its preferred height. As a
+        // bare layout it stretched over the rest of the screen instead,
+        // spreading the labels apart and pushing the artist off-screen.
+        if root.overlay-on && root.modern && !root.show-karaoke: Rectangle {
+            x: parent.width * 0.40;
+            y: parent.height * 0.26;
+            width: parent.width * 0.55;
+            height: text-lay.preferred-height;
+            text-lay := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                spacing: 6px;
+                Text { text: "Title"; opacity: root.overlay-fade; color: #ffffff99; font-size: 16px; font-weight: 700; font-family: Theme.font-family; vertical-alignment: top; }
+                Text { text: root.track-title; opacity: root.overlay-fade; color: #ffffff; font-size: 42px; font-weight: 700; font-family: Theme.font-family; wrap: word-wrap; vertical-alignment: top; }
+                Text { text: "Artist"; opacity: root.overlay-fade; color: #ffffff99; font-size: 16px; font-weight: 700; font-family: Theme.font-family; vertical-alignment: top; }
+                Text { text: root.track-artist; opacity: root.overlay-fade; color: #ffffff; font-size: 28px; font-family: Theme.font-family; wrap: word-wrap; vertical-alignment: top; }
+            }
+        }
+        if root.overlay-on && root.show-lyrics && !root.show-karaoke: Rectangle {
+            x: 0px;
+            y: parent.height * 0.66;
+            width: parent.width;
+            height: parent.height * 0.30;
+            background: #00000066;
+            opacity: root.overlay-fade;
+        }
+        if root.overlay-on && root.show-lyrics && !root.show-karaoke: VerticalLayout {
+            x: parent.width * 0.04;
+            y: parent.height * 0.68;
+            width: parent.width * 0.92;
+            spacing: 6px;
+            Text { text: root.lyric-line; opacity: root.overlay-fade; color: #ffffff; font-size: 34px; horizontal-alignment: center; }
+            Rectangle { width: parent.width * root.lyric-sung; height: 4px; background: #ffd75e; opacity: root.overlay-fade; }
+            Text { text: root.lyric-next; opacity: root.overlay-fade; color: #ffffff88; font-size: 20px; horizontal-alignment: center; }
+        }
+        // Karaoke ambient glow (same look as Modern, but NOT dimmed by
+        // transitions): black behind at full ambient, cover wash + tint.
+        if root.overlay-on && root.show-karaoke && root.ambient >= 0.999: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #000000;
+        }
+        if root.overlay-on && root.show-karaoke && root.karaoke-cover-bg && root.has-cover: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.cover;
+            image-fit: contain;
+            opacity: 0.55 * root.ambient;
+        }
+        if root.overlay-on && root.show-karaoke: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: root.karaoke-cover-bg ? root.cover-tint.with-alpha(0.5 * root.ambient) : root.cover-tint.with-alpha(0.85);
+        }
+        if root.overlay-on && root.show-karaoke && !root.karaoke-cover-bg: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #000000;
+            opacity: 0.55;
+        }
+        // Karaoke (timed lyrics, audio only): exempt from the transition
+        // overlay-fade dip so the words stay readable over the new picture.
+        if root.overlay-on && root.show-karaoke && root.karaoke-layout == 0: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width * 0.33;
+            height: parent.height;
+            background: #00000059;
+            if root.has-cover: Image {
+                x: parent.width * 0.15;
+                y: parent.height * 0.03;
+                width: parent.width * 0.70;
+                height: parent.height * 0.28;
+                source: root.cover;
+                image-fit: contain;
+            }
+            VerticalLayout {
+                x: parent.width * 0.10;
+                y: parent.height * 0.33;
+                width: parent.width * 0.84;
+                height: self.preferred-height;
+                alignment: start;
+                spacing: 3px;
+                Text { text: "Title"; color: #9fd4ff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.35; font-weight: 700; font-family: Theme.font-family; horizontal-alignment: left; }
+                Text { text: root.track-title; color: #ffffff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.60; font-weight: 700; font-family: Theme.font-family; wrap: word-wrap; horizontal-alignment: left; }
+                Text { text: "Artist"; color: #9fd4ff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.35; font-weight: 700; font-family: Theme.font-family; horizontal-alignment: left; }
+                Text { text: root.track-artist; color: #ffffffcc; font-size: root.karaoke-font * root.height / 720px * 1px * 0.55; font-family: Theme.font-family; wrap: word-wrap; horizontal-alignment: left; }
+            }
+        }
+        if root.overlay-on && root.show-karaoke && root.karaoke-layout == 0: Rectangle {
+            x: parent.width * 0.33;
+            y: 0px;
+            width: parent.width * 0.67;
+            height: parent.height;
+            background: #00000066;
+            VerticalLayout {
+                x: parent.width * 0.05;
+                y: parent.height * 0.30;
+                width: parent.width * 0.90;
+                height: self.preferred-height;
+                alignment: start;
+                spacing: 14px;
+                Text { text: root.lyric-prev; opacity: 0.55; color: #ffffff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.55; horizontal-alignment: center; wrap: word-wrap; }
+                StyledText { text: @markdown("**<font color='\{root.karaoke-accent}'>\{root.karaoke-sung}</font><font color='\{root.karaoke-accent.mix(#ffffff, root.karaoke-part)}'>\{root.karaoke-word}</font>\{root.karaoke-rest}**"); default-font-size: root.karaoke-font * root.height / 720px * 1px; default-color: #ffffff; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: parent.width * 0.6;
+                        height: 30px;
+                        background: #ffffff33;
+                        Rectangle { width: parent.width * root.lyric-sung; height: parent.height; background: root.karaoke-accent; }
+                    }
+                }
+                Text { text: root.lyric-next; opacity: 0.55; color: #ffffff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.55; horizontal-alignment: center; wrap: word-wrap; }
+            }
+        }
+        if root.overlay-on && root.show-karaoke && root.karaoke-layout == 1: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height * 0.66;
+            background: #00000066;
+            VerticalLayout {
+                x: parent.width * 0.04;
+                y: parent.height * 0.28;
+                width: parent.width * 0.92;
+                height: self.preferred-height;
+                alignment: start;
+                spacing: 14px;
+                Text { text: root.lyric-prev; opacity: 0.55; color: #ffffff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.55; horizontal-alignment: center; wrap: word-wrap; }
+                StyledText { text: @markdown("**<font color='\{root.karaoke-accent}'>\{root.karaoke-sung}</font><font color='\{root.karaoke-accent.mix(#ffffff, root.karaoke-part)}'>\{root.karaoke-word}</font>\{root.karaoke-rest}**"); default-font-size: root.karaoke-font * root.height / 720px * 1px; default-color: #ffffff; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: parent.width * 0.6;
+                        height: 30px;
+                        background: #ffffff33;
+                        Rectangle { width: parent.width * root.lyric-sung; height: parent.height; background: root.karaoke-accent; }
+                    }
+                }
+                Text { text: root.lyric-next; opacity: 0.55; color: #ffffff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.55; horizontal-alignment: center; wrap: word-wrap; }
+            }
+        }
+        if root.overlay-on && root.show-karaoke && root.karaoke-layout == 1: Rectangle {
+            x: 0px;
+            y: parent.height * 0.66;
+            width: parent.width;
+            height: parent.height * 0.34;
+            background: #00000059;
+            if root.has-cover: Image {
+                x: parent.width * 0.02;
+                y: parent.height * 0.05;
+                width: parent.width * 0.16;
+                height: parent.height * 0.90;
+                source: root.cover;
+                image-fit: contain;
+            }
+            VerticalLayout {
+                x: parent.width * 0.20;
+                y: parent.height * 0.12;
+                width: parent.width * 0.76;
+                height: self.preferred-height;
+                alignment: start;
+                spacing: 3px;
+                Text { text: "Title"; color: #9fd4ff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.35; font-family: Theme.font-family; font-weight: 700; horizontal-alignment: left; }
+                Text { text: root.track-title; color: #ffffff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.60; font-weight: 700; font-family: Theme.font-family; wrap: word-wrap; horizontal-alignment: left; }
+                Text { text: "Artist"; color: #9fd4ff; font-size: root.karaoke-font * root.height / 720px * 1px * 0.35; font-family: Theme.font-family; font-weight: 700; horizontal-alignment: left; }
+                Text { text: root.track-artist; color: #ffffffcc; font-size: root.karaoke-font * root.height / 720px * 1px * 0.55; font-family: Theme.font-family; wrap: word-wrap; horizontal-alignment: left; }
+            }
+        }
+        // The same box `contain` puts the frame in.
+        property <float> fit: min(self.width / 1px / root.outline-w, self.height / 1px / root.outline-h);
+        property <length> fit-x: (self.width - root.outline-w * self.fit * 1px) / 2;
+        property <length> fit-y: (self.height - root.outline-h * self.fit * 1px) / 2;
+        if root.outlines != "": Path {
+            x: parent.fit-x;
+            y: parent.fit-y;
+            width: root.outline-w * parent.fit * 1px;
+            height: root.outline-h * parent.fit * 1px;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: root.outline-w;
+            viewbox-height: root.outline-h;
+            commands: root.outlines;
+            fill: transparent;
+            stroke: #4fe6da;
+            stroke-width: 2px;
+        }
+        if root.show-point: Rectangle {
+            x: parent.fit-x + root.point-x * parent.fit * 1px - self.width / 2;
+            y: parent.fit-y + root.point-y * parent.fit * 1px - self.height / 2;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            border-width: 3px;
+            border-color: #4fe6da;
+        }
+        TouchArea {
+            double-clicked => { root.toggle-fullscreen(); }
+        }
+    }
+}

@@ -1,0 +1,192 @@
+// REMOTE in the top bar: the phone remote. The button lights while the
+// remote is on (green once a phone is connected); its panel switches it on
+// and off and shows the QR code a phone scans to pair, the PIN for typing
+// instead, and the paired phones with Remove.
+import { Theme, EdgeLine } from "theme.slint";
+import { ViewSegment } from "controls.slint";
+import { Switch } from "preferences.slint";
+import { Icons } from "icons.slint";
+
+export struct RemoteDevice {
+    id: string,
+    name: string,
+    connected: bool,
+    // "Connected", or when it was last seen.
+    seen: string,
+}
+
+export global RemoteUi {
+    in property <bool> on;
+    // A phone is connected now.
+    in property <bool> connected;
+    // The pairing QR code, the address it holds (without the code), and
+    // the other addresses this computer has.
+    in property <image> qr;
+    in property <string> url;
+    in property <string> other-urls;
+    in property <string> pin;
+    // Seconds before the QR code's one-time code is renewed.
+    in property <int> code-left;
+    // Why the remote couldn't start, if it couldn't.
+    in property <string> error;
+    in property <[RemoteDevice]> devices;
+    callback set-on(bool);
+    callback revoke(string);
+    // The panel was opened: draw a fresh QR code.
+    callback opened();
+    // Counts asks to open the panel from the menu (File › Remote…).
+    in-out property <int> open-requests;
+}
+
+component SmallLink inherits Text {
+    callback clicked();
+    color: ta.has-hover ? Theme.text : Theme.text-dim;
+    font-size: 11px;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component DeviceRow inherits HorizontalLayout {
+    in property <RemoteDevice> device;
+    spacing: 8px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: Theme.corner(4px);
+            background: device.connected ? Theme.play-lit : Theme.n-48484c;
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Text { text: device.name; color: Theme.text; font-size: 12px; font-weight: 600; overflow: elide; }
+        Text { text: device.seen; color: device.connected ? Theme.play-lit : Theme.text-dim; font-size: 11px; overflow: elide; }
+    }
+    SmallLink {
+        text: "Remove";
+        vertical-alignment: center;
+        clicked => { RemoteUi.revoke(device.id); }
+    }
+}
+
+export component RemotePanel inherits PopupWindow {
+    width: 300px;
+    close-policy: close-on-click-outside;
+    Rectangle {
+        background: Theme.pill-list;
+        border-radius: Theme.corner(9px);
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: Theme.s-000000a0;
+    }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: "Phone remote"; color: Theme.text; font-size: 17px; font-weight: 700; }
+                Text {
+                    text: RemoteUi.on ? "Control Automix from your phone" : "Off";
+                    color: Theme.text-dim;
+                    font-size: 11px;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Switch { on: RemoteUi.on; toggled(on) => { RemoteUi.set-on(on); } }
+            }
+        }
+        if RemoteUi.error != "": Text {
+            text: RemoteUi.error;
+            color: Theme.c-e5484d;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        if RemoteUi.on: VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: "Scan with your phone's camera. Your phone needs to be on the same Wi-Fi.";
+                color: Theme.text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 196px;
+                    height: 196px;
+                    border-radius: Theme.corner(10px);
+                    background: Theme.n-ffffff;
+                    clip: true;
+                    Image { source: RemoteUi.qr; width: 196px; height: 196px; image-rendering: pixelated; }
+                }
+            }
+            Text {
+                text: RemoteUi.code-left > 0 ? "This code works once, for the next " + (RemoteUi.code-left >= 60 ? floor(RemoteUi.code-left / 60) + " min " : "") + mod(RemoteUi.code-left, 60) + " s." : "";
+                color: Theme.text-dim;
+                font-size: 11px;
+                horizontal-alignment: center;
+            }
+            VerticalLayout {
+                spacing: 2px;
+                Text { text: "Or open " + RemoteUi.url + " and type the PIN"; color: Theme.text-dim; font-size: 11px; wrap: word-wrap; }
+                Text { text: RemoteUi.pin; color: Theme.text; font-size: 22px; font-weight: 700; letter-spacing: 4px; }
+                if RemoteUi.other-urls != "": Text { text: "Other networks: " + RemoteUi.other-urls; color: Theme.text-dim; font-size: 11px; wrap: word-wrap; }
+            }
+        }
+        if RemoteUi.devices.length > 0: VerticalLayout {
+            spacing: 8px;
+            EdgeLine { line-color: Theme.border; }
+            Text { text: "PAIRED PHONES"; color: Theme.text-dim; font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }
+            for d in RemoteUi.devices: DeviceRow { device: d; }
+        }
+        if RemoteUi.on: VerticalLayout {
+            spacing: 4px;
+            EdgeLine { line-color: Theme.border; }
+            Text {
+                text: "Phone can't connect? Hotel and venue Wi-Fi often keeps devices apart. Share this computer's connection, or join it to your phone's hotspot. The first time, allow incoming connections if the computer asks.";
+                color: Theme.text-dim;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// The phone remote's pill, only while the remote is on: lilac, green once
+// a phone is connected. A click opens its panel, as File › Remote… does.
+export component RemoteButton inherits ViewSegment {
+    property <bool> shown: RemoteUi.on;
+    property <int> requests: RemoteUi.open-requests;
+    changed requests => {
+        RemoteUi.opened();
+        panel.show();
+    }
+    // Always there, as a phone sending waves: grey while the remote is
+    // off, lilac while it waits for a phone, green once one is connected.
+    property <color> tint: !shown ? root.ink : RemoteUi.connected ? Theme.play-lit : Theme.lilac;
+    pad: 9px;
+    tip: !shown ? "Remote" : RemoteUi.connected ? "Remote connected" : "Waiting for a phone";
+    clicked => {
+        RemoteUi.opened();
+        panel.show();
+    }
+    VerticalLayout {
+        alignment: center;
+        Image {
+            width: 18px;
+            height: 16px;
+            source: Icons.phone;
+            colorize: root.tint;
+        }
+    }
+    panel := RemotePanel {
+        x: min(0px, root.width - self.width);
+        y: 42px;
+    }
+}

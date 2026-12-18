@@ -1,0 +1,119 @@
+[package]
+name = "opendj"
+description = "A Rust DJ application, compatible with Mixxx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+getrandom = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# Media keys and the system's Now Playing: MPNowPlayingInfoCenter on macOS,
+# SystemMediaTransportControls on Windows, MPRIS over pure-Rust zbus on Linux.
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
+opendj-broadcast = { path = "../broadcast" }
+opendj-control = { path = "../control" }
+opendj-controllers = { path = "../controllers" }
+opendj-script = { path = "../script" }
+opendj-skin = { path = "../skin" }
+opendj-engine = { path = "../engine" }
+# The Session: openDJ Studio's clips on a channel of their own, without
+# Ableton Link (it follows the master deck).
+opendj-studio-engine = { path = "../studio-engine", default-features = false }
+# Ableton Push 2 on the Session deck, as in openDJ Studio.
+opendj-push = { path = "../push" }
+rtrb = "0.4"
+opendj-library = { version = "0.9.9-dev", path = "../library" }
+opendj-export = { path = "../export" }
+opendj-plugins = { path = "../plugins" }
+opendj-remote = { path = "../remote" }
+opendj-osc = { path = "../osc" }
+opendj-mcp = { path = "../mcp" }
+# Bonjour: tablets find the OSC port on the network.
+md5 = "0.8"
+mdns-sd = "0.21"
+opendj-waveform = { path = "../waveform" }
+# The built-in skin (ui/*.slint), compiled in a crate of its own.
+opendj-ui = { path = "../ui" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Arturia's preset library (read only) and Audio Unit class info for its presets.
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+plist = { version = "1", default-features = false }
+sha1 = "0.11"
+sha2 = "0.11"
+read-fonts = "0.41"
+ring = "0.17"
+rusty-chromaprint = "0.3"
+skrifa = "0.44"
+# The disk's size and free room, for Settings › Library › Storage.
+sysinfo = { version = "0.38", default-features = false, features = ["disk"] }
+slint = { version = "~1.18", features = ["unstable-wgpu-30", "unstable-fontique-011", "unstable-winit-030", "renderer-femtovg-wgpu"] }
+ureq = { version = "3", features = ["json"] }
+write-fonts = "0.50"
+# Sample packs travel as .opendjpack zips.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+trash = "5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Broadcast passwords live in the system's keychain: Keychain on macOS,
+# Credential Manager on Windows, the Secret Service (pure Rust, over D-Bus)
+# on Linux.
+[target.'cfg(target_os = "macos")'.dependencies.keyring]
+version = "3.6"
+features = ["apple-native"]
+
+[target.'cfg(windows)'.dependencies.keyring]
+version = "3.6"
+features = ["windows-native"]
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies.keyring]
+version = "3.6"
+features = ["async-secret-service", "async-io", "crypto-rust"]
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# Where the pointer is when files are dropped from a file manager (X11).
+x11-dl = "2.21"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSButton", "NSCell", "NSControl", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSSavePanel", "NSOpenPanel", "NSWorkspace", "NSAccessibility"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSObject", "NSString", "NSURL", "NSData", "NSError", "NSArray"] }
+
+[target.'cfg(windows)'.dependencies]
+# The system's own Open dialog (macOS and Linux ask osascript and zenity).
+rfd = { version = "0.17", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+# Receives the openVJ sidecar's Spout frames for the output window (src/sidecar.rs);
+# the same BSD-2 vendored Spout2 the sidecar publishes with.
+spout2-rs = { version = "0.1.1", default-features = false, features = ["dx"] }
+
+[target.'cfg(windows)'.build-dependencies]
+# Puts the icon and version into openDJ.exe, for Explorer and the taskbar.
+winresource = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+hound = "3"
+
+[features]
+default = ["usage-stats"]
+# Weekly anonymous usage totals to opendj.app (see src/usage.rs); on by
+# default, with a switch in Settings. Packagers can build without it.
+usage-stats = []
+# Experimental: list Pure Data patches from the Pd folder as effects and
+# instruments. Needs the plugin helper built with its `pd` feature:
+# `cargo build -p opendj-plugin-host --features pd`.
+pd = []
+# openDJ Lite, the sandboxed Mac App Store build (src/edition.rs): no
+# add-ons, store or streaming sources, imports, updater or command line, and
+# only the 2-Deck layout. No Ableton Link or timecode vinyl either: their
+# GPL code stays out of the binary (opendj-engine's `no-link`, `no-dvs`).
+lite = ["opendj-engine/no-link", "opendj-engine/no-dvs"]
+# openDJ Lite with Audio Unit plugins (AUv3 and sandbox-safe AUv2) through
+# the plugin helper, sandboxed like the app. Not in the App Store build yet:
+# a manual Release run with "lite_au" ticked makes a TestFlight build with it.
+lite-au = ["lite"]

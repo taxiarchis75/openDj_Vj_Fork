@@ -1,0 +1,712 @@
+// Colors and sizes for the default skin. A skin restyles the app by changing these.
+// Every colour token is an `in property`: Rust sets it from crates/skin/tokens.toml
+// (Dark and Light values) for the appearance and accent in use. Edit colours
+// there and run scripts/skin_tokens.py; the defaults here are the Dark values.
+// Two appearances, Dark and Light (`Theme.light`). Dark: near-black panels,
+// flat dark controls with thin borders. Light: lilac-grey and white panels
+// with the waveforms kept on black. Both: Electric Lilac as the accent, Apple
+// system colors elsewhere and a SF-like typeface (Inter, bundled).
+import "fonts/InterTabular-Regular.otf";
+import "fonts/InterTabular-Medium.otf";
+import "fonts/InterTabular-SemiBold.otf";
+import "fonts/InterTabular-Bold.otf";
+import "fonts/InterTabular-BoldItalic.otf";
+import "fonts/ZenDots-Regular.ttf";
+import "fonts/RobotoCondensed-Medium.ttf";
+import "fonts/RobotoCondensed-Bold.ttf";
+import { Icons } from "icons.slint";
+
+export global Theme {
+    // The bundled Inter Tabular, or the system font on macOS (see ui_font.rs).
+    in-out property <string> font-family: "Inter Tabular";
+    // Readouts (BPM, times, pitch): digits all one width. A skin's numbers
+    // font replaces it (see skin_fonts.rs).
+    in-out property <string> number-font: "Inter Tabular";
+    // The openDJ wordmark.
+    out property <string> brand-font: "Zen Dots";
+    // Section titles (SCENE, LOOP, MASTER), in capitals.
+    out property <string> title-font: "Roboto Condensed";
+    // Light appearance (Settings › Appearance), set from Rust:
+    // every colour below has a Light value beside its Dark one. The large
+    // waveforms keep dark wells in both (see `wave-well`).
+    in-out property <bool> light: false;
+    // The Player layout is showing: in Light it takes the calm look of
+    // music apps, with no striped rows.
+    in-out property <bool> player: false;
+    // Settings › Appearance › Buttons, set from Rust: Flat (the default),
+    // or Raised keys lit from above with a highlight line and a platter
+    // under the jog.
+    in-out property <bool> flat: true;
+    // How much the keys are lit from above: 1 Raised, 0 Flat.
+    out property <float> depth: root.flat ? 0 : 1;
+    in property <color> background: #0e0e10;
+    in property <color> panel: #1a1a1c;
+    // A Settings section's card on the panel.
+    in property <color> card: #232326;
+    in property <color> panel-raised: #232326;
+    // The shared controls (pills.slint): a value or stepper pill's well,
+    // and under the pointer or open; the titled list it opens; a slider's
+    // thumb, and under the pointer; the SCENE wheel's slices.
+    in property <color> pill: #111113;
+    in property <color> pill-hover: #17151e;
+    // A lit segment of a grouped top bar pill.
+    in property <color> segment-on: #26262b;
+    // The waveform panel's choices: a dark track, the picked one lighter.
+    in property <color> segment-track: #141416;
+    in property <color> segment-pick: #3a3a40;
+    in property <color> pill-list: #262629;
+    in property <color> thumb: #ece8ff;
+    in property <color> thumb-hover: #ffffff;
+    // A switch pill's border while on, and its text while off.
+    in property <color> pill-on-border: #3a3346;
+    in property <color> pill-off-text: #6f6d78;
+    // The chosen part of a stacked switch (the mixer's knob mode).
+    in property <color> pill-on-fill: #4a4060;
+    // Section titles.
+    in property <color> section-title: #d9d6e4;
+    // A fader's cap (top and bottom of its shading) and its edge: graphite,
+    // with a lilac line across its middle.
+    in property <color> fader-cap-top: #4a4a50;
+    in property <color> fader-cap-bottom: #26262b;
+    in property <color> fader-cap-edge: #55555c;
+    in property <color> wheel-slice: #151517;
+    // The library browser's background, and its rows, which alternate
+    // between two tones.
+    in property <color> browser: #101112;
+    // Scrollbar thumbs, and while under the pointer or dragged.
+    in property <color> scroll-thumb: #ffffff59;
+    in property <color> scroll-thumb-active: #ffffff8c;
+    in property <color> scroll-lane: #ffffff12;
+    in property <color> row: #161819;
+    out property <color> row-alt: root.player ? root.row-alt-player : root.row-alt-list;
+    // The alternate row tone in lists, and in the Player layout (no stripes in Light).
+    in property <color> row-alt-list: #101112;
+    in property <color> row-alt-player: #101112;
+    in property <color> control: #161618;
+    in property <color> control-pressed: #2c2c2f;
+    in property <color> border: #353538;
+    // Automix: its power button while on and its mixes. The app's one
+    // accent, lilac, like every other on switch (it was cyan of its own).
+    in property <color> automix: #b69cff;
+    // Ink on an Automix-filled button.
+    in property <color> automix-ink: #1b1430;
+    in property <color> separator: #28282b;
+    in property <color> text: #f2f2f7;
+    in property <color> text-dim: #8e8e93;
+    in property <color> label: #98989d;
+    in property <color> knob: #1b1b1d;
+    in property <color> knob-rim: #4a4a4f;
+    // The lit part of the ring round mixer knobs.
+    in property <color> knob-arc: #0a84ff;
+    in property <color> knob-ring: #3a3a3e;
+    // Matte knob caps (look 4): lit from above left.
+    in property <color> knob-matte-hi: #4a4a50;
+    in property <color> knob-matte-lo: #2a2a2f;
+    in property <color> fader-handle: #8e8e93;
+    in property <color> tick: #3e3e42;
+    // The accent: Electric Lilac, openDJ's own color, unless the DJ picks
+    // another. Every lit control, selection and highlight follows it; the
+    // logo artwork stays lilac. `lilac` is the accent under its old name.
+    in-out property <color> accent: root.lilac-base;
+    out property <color> lilac-base: #b69cff;
+    in property <color> lilac: #b69cff;
+    // A lilac shade moved onto the accent. Its lightness stays, so text and
+    // fills keep their contrast; its chroma scales with the accent's (a grey
+    // accent gives greys) and its hue turns by the angle from lilac to the
+    // accent. With the accent left at lilac the shade comes back unchanged.
+    public pure function tint(shade: color) -> color {
+        if root.accent == root.lilac-base {
+            return shade;
+        }
+        let s = shade.to-oklch();
+        let a = root.accent.to-oklch();
+        let base = root.lilac-base.to-oklch();
+        return oklch(s.lightness, s.chroma * min(1.6, a.chroma / base.chroma),
+            s.hue + a.hue - base.hue, s.alpha);
+    }
+    // Lilac used as text or a thin mark: the brand lilac on dark, a deeper
+    // lilac on light, where #b69cff on white is too faint to read.
+    in property <color> lilac-text: #b69cff;
+    // The low, mid and high bands, as the waveforms draw them (deeper on
+    // light, where the ice blue would vanish on white).
+    in property <color> band-low: #c8372d;
+    in property <color> band-mid: #f0a830;
+    in property <color> band-high: #b4e4ff;
+    // The large waveforms' and overviews' background: dark in both
+    // appearances, as the waveform colours are made for black.
+    in property <color> wave-well: #0d0d0e;
+    // Lines between panels: black on dark, a soft grey on light.
+    in property <color> edge: #000000;
+    // The library's key marks: a dimmer lilac for tracks one semitone from
+    // mixing with the track playing, grey for two.
+    in property <color> lilac-dim: #b69cff99;
+    // A deck's key shifted up or down (the filled tag beside the key).
+    in property <color> key-up: #ff9f0a;
+    in property <color> key-down: #5ac8fa;
+    in property <color> key-far: #8e8e93;
+    // The collection's prep stages, at the lilac's lightness and chroma
+    // (OKLCH ~0.77 / 0.12) so they sit beside it: Wanted pink-red, Inbox
+    // orange, In Prep yellow, Play Ready green.
+    in property <color> stage-wanted: #f2909f;
+    in property <color> stage-inbox: #f2a26a;
+    in property <color> stage-prep: #ead070;
+    in property <color> stage-ready: #83d494;
+    // Collection labels in their stage's color too, not only the icons.
+    out property <bool> stage-labels: false;
+    // A sidebar node kind's stage color (Wanted 4, Inbox 10, In Prep 11,
+    // Play Ready 19), or plain text for the rest.
+    public pure function stage-tint(kind: int) -> color {
+        kind == 4 ? root.stage-wanted
+            : kind == 10 ? root.stage-inbox
+            : kind == 11 ? root.stage-prep
+            : kind == 19 ? root.stage-ready
+            : root.text
+    }
+    // A Library Health area's state: 0 clear, 1 to look at, 2 won't
+    // play, 3 a goal.
+    in property <color> health-clear: #83d494;
+    in property <color> health-check: #ead070;
+    in property <color> health-problem: #ff6961;
+    public pure function health-state(state: int) -> color {
+        state == 0 ? root.health-clear
+            : state == 1 ? root.health-check
+            : state == 2 ? root.health-problem
+            : root.lilac
+    }
+    // A track's stage color, as `LibraryEdit.stage-of` numbers them
+    // (1 Inbox, 2 In Prep, 3 Play Ready).
+    public pure function stage-color(stage: int) -> color {
+        stage == 1 ? root.stage-inbox : stage == 2 ? root.stage-prep : root.stage-ready
+    }
+    // The library highlight: a darker lilac so white text reads on it.
+    in property <color> selection: #8c72d9;
+    // The highlight in whichever list (folders or tracks) doesn't have focus.
+    in property <color> selection-idle: #4a4a4d;
+    // Text on the lilac highlight: the logo's ink.
+    in property <color> on-selection: #151329;
+    in property <color> on-selection-dim: #151329b0;
+    // Text on a lilac track row in the library browser.
+    in property <color> on-row-selection: #ffffff;
+    in property <color> on-row-selection-dim: #ffffffb0;
+    in property <color> deck1: #0a84ff;
+    in property <color> deck2: #ff453a;
+    in property <color> deck3: #30d158;
+    in property <color> deck4: #ffd60a;
+    // The microphone while it is on: amber, apart from the red of REC.
+    in property <color> mic: #ff9f0a;
+    // Background tasks (the footer ring and its panel): amber while paused,
+    // green once done.
+    in property <color> task-paused: #ff9f0a;
+    in property <color> task-done: #83d494;
+    in property <color> play: #f2f2f7;
+    in property <color> cue: #ff9f0a;
+    in property <color> sync: #8e8e93;
+    in property <color> loop: #b69cff;
+    in property <color> key: #8e7cff;
+    in property <color> danger: #ff453a;
+    // The phase meter: beats tight (within 10 ms), close (35 ms), off.
+    in property <color> phase-tight: #30d158;
+    in property <color> phase-close: #ffd60a;
+    in property <color> phase-off: #ff9f0a;
+    in property <color> well: #0d0d0e;
+    // Text fields (line_edit.slint).
+    in property <color> field: #ffffff0f;
+    in property <color> field-active: #1e1e1eb3;
+    in property <color> field-border: #ffffff14;
+    in property <color> field-hint: #ffffff8b;
+    in property <length> radius: 6px;
+    // Style values (crates/skin/style.toml; set from Rust like the colours).
+    // `roundness` scales every other corner, through `corner()`; `arc-width`
+    // the knobs' arcs and rings; `ring-width` the round buttons' rings.
+    in property <float> roundness: 1;
+    in property <float> arc-width: 1;
+    in property <float> ring-width: 1;
+    public pure function corner(r: length) -> length {
+        r * root.roundness
+    }
+    // Pads and their page tabs: crisp, only slightly rounded.
+    // Menu rows: the current choice in white on its tint, the row under
+    // the pointer in lilac.
+    in property <color> menu-current-text: #f2f2f7;
+    in property <color> menu-hover-text: #b69cff;
+    in property <length> pad-radius: 3px;
+    // The deck pads: a dark tile, lighter while it plays, darker while
+    // empty; an empty pad's line; the pad page tabs' strip and the open tab.
+    in property <color> pad-fill: #1f2022;
+    in property <color> pad-fill-hover: #242527;
+    in property <color> pad-fill-lit: #2c2c32;
+    in property <color> pad-fill-empty: #1a1b1d;
+    // The deck's keys (pads, the side column, the bar): a soft top-lit
+    // gradient and a 1px highlight on a darker bed, like the knobs.
+    in property <color> key-bed: #111113;
+    out property <color> key-hi: root.flat ? transparent : root.key-hi-raised;
+    in property <color> key-hi-raised: #ffffff10;
+    out property <color> platter-top: root.flat ? transparent : root.platter-top-raised;
+    in property <color> platter-top-raised: #232327;
+    out property <color> platter-bottom: root.flat ? transparent : root.platter-bottom-raised;
+    in property <color> platter-bottom-raised: #131315;
+    in property <color> pad-line-empty: #26272a;
+    // The openDJ mark in an empty jog's centre: its shading, top to bottom.
+    in property <color> jog-mark-top: #4a464f;
+    in property <color> jog-mark-bottom: #35323a;
+    in property <color> pad-text: #9a9aa0;
+    in property <color> tab-strip: #111113;
+    in property <color> tab-on: #3a3a40;
+    // Small buttons and pills on the deck (SYNC, the loop unit).
+    in property <length> small-radius: 4px;
+    in property <length> font-small: 10px;
+    in property <length> font-normal: 13px;
+    in property <length> font-large: 17px;
+    in property <length> font-xl: 24px;
+
+    // Play while playing (green) and CUE while held or at the cue point
+    // (yellow), as on players, whatever the deck's own colour.
+    // The one glow every lit round button shares (headphone cue, power):
+    // a soft lilac halo, and a faint lilac fill inside the ring.
+    in property <length> glow-blur: 4px;
+    in property <color> glow: #b69cff4c;
+    // Opaque, so the glow under the button stays outside it.
+    in property <color> lit-fill: #211f2b;
+    in property <color> lit-fill-hover: #2b2739;
+    in property <color> play-lit: #30d158;
+    in property <color> cue-lit: #ffcc00;
+    // Hotcue colors: blue, green, yellow, orange, red, pink, purple, teal.
+    // Same order as the waveform shader.
+    // Hot cues 1 to 16: bank B (9-16) repeats bank A's colors.
+    out property <[color]> hotcues: [#0064c8, #04bc00, #dcb800, #c45800, #c0002c, #c42874, #7838c4, #10bcbc, #0064c8, #04bc00, #dcb800, #c45800, #c0002c, #c42874, #7838c4, #10bcbc];
+
+    // Neutral greys, whites and blacks as written across the UI, named by
+    // their Dark value: `n-` tones turn a dark surface light and light text
+    // dark in Light, keeping alpha (so white hover overlays become black
+    // ones); `s-` shades are black shadows and scrims, lighter in Light.
+    // Generated from the literals they replaced; tune the Light side here.
+    in property <color> n-000000: #000000;
+    in property <color> n-050506: #050506;
+    in property <color> n-0a0a0b: #0a0a0b;
+    in property <color> n-0b0b0c: #0b0b0c;
+    in property <color> n-0c0c0e: #0c0c0e;
+    in property <color> n-0e0e10: #0e0e10;
+    in property <color> n-101012: #101012;
+    in property <color> n-101112: #101112;
+    in property <color> n-111114: #111114;
+    in property <color> n-121214: #121214;
+    in property <color> n-141416: #141416;
+    in property <color> n-19191c: #19191c;
+    in property <color> n-1a1a1c: #1a1a1c;
+    in property <color> n-1c1c1e: #1c1c1e;
+    in property <color> n-1c1c1f: #1c1c1f;
+    in property <color> n-1d1d20: #1d1d20;
+    in property <color> n-1e1e21: #1e1e21;
+    in property <color> n-1e1f21: #1e1f21;
+    in property <color> n-1f1f22: #1f1f22;
+    in property <color> n-222225: #222225;
+    in property <color> n-232326: #232326;
+    in property <color> n-262629: #262629;
+    in property <color> n-26262a: #26262a;
+    in property <color> n-2a2a2d: #2a2a2d;
+    in property <color> n-2a2a2e: #2a2a2e;
+    in property <color> n-2a2b2e: #2a2b2e;
+    in property <color> n-2c2c2f: #2c2c2f;
+    in property <color> n-2c2c30: #2c2c30;
+    in property <color> n-2d2d33: #2d2d33;
+    in property <color> n-2e2e32: #2e2e32;
+    in property <color> n-2e2e33: #2e2e33;
+    in property <color> n-303034: #303034;
+    in property <color> n-333336: #333336;
+    in property <color> n-333337: #333337;
+    in property <color> n-36363b: #36363b;
+    in property <color> n-38383c: #38383c;
+    in property <color> n-3a3a3d: #3a3a3d;
+    in property <color> n-3a3a3e: #3a3a3e;
+    in property <color> n-3a3a3f: #3a3a3f;
+    in property <color> n-3c3c40: #3c3c40;
+    in property <color> n-46464b: #46464b;
+    in property <color> n-48484a: #48484a;
+    in property <color> n-48484c: #48484c;
+    in property <color> n-4a4a4d: #4a4a4d;
+    in property <color> n-4a4a4f: #4a4a4f;
+    in property <color> n-505055: #505055;
+    in property <color> n-55555a: #55555a;
+    in property <color> n-58585d: #58585d;
+    in property <color> n-5a5a60: #5a5a60;
+    in property <color> n-5d5d5e: #5d5d5e;
+    in property <color> n-5f5f64: #5f5f64;
+    in property <color> n-5f5f65: #5f5f65;
+    in property <color> n-6a6a70: #6a6a70;
+    in property <color> n-6a6a72: #6a6a72;
+    in property <color> n-6e6e73: #6e6e73;
+    in property <color> n-77777d: #77777d;
+    in property <color> n-7a7a80: #7a7a80;
+    in property <color> n-7c7c81: #7c7c81;
+    in property <color> n-8a8a8f: #8a8a8f;
+    in property <color> n-8e8e93: #8e8e93;
+    in property <color> n-98989d: #98989d;
+    in property <color> n-9e9ea3: #9e9ea3;
+    in property <color> n-a0a0a8: #a0a0a8;
+    in property <color> n-a1a1a6: #a1a1a6;
+    in property <color> n-a8a8ad: #a8a8ad;
+    in property <color> n-ff6b70: #ff6b70;
+    in property <color> n-6e58a8: #6e58a8;
+    in property <color> n-2c2c31: #2c2c31;
+    in property <color> n-38373d: #38373d;
+    in property <color> n-313036: #313036;
+    in property <color> n-a9aaab: #a9aaab;
+    in property <color> n-b0b0b5: #b0b0b5;
+    in property <color> n-bbbbbb: #bbbbbb;
+    in property <color> n-c8c8cc: #c8c8cc;
+    in property <color> n-c8c8cd: #c8c8cd;
+    in property <color> n-d0d0d4: #d0d0d4;
+    in property <color> n-d1d1d6: #d1d1d6;
+    in property <color> n-d4d4d8: #d4d4d8;
+    in property <color> n-d8d8dc: #d8d8dc;
+    in property <color> n-dddddd: #dddddd;
+    in property <color> n-e4e4e8: #e4e4e8;
+    in property <color> n-f2f2f4: #f2f2f4;
+    in property <color> n-f2f2f7: #f2f2f7;
+    in property <color> n-ffffff: #ffffff;
+    in property <color> n-ffffff08: #ffffff08;
+    in property <color> n-ffffff0a: #ffffff0a;
+    in property <color> n-ffffff0c: #ffffff0c;
+    in property <color> n-ffffff0d: #ffffff0d;
+    in property <color> n-ffffff10: #ffffff10;
+    in property <color> n-ffffff12: #ffffff12;
+    in property <color> n-ffffff14: #ffffff14;
+    in property <color> n-ffffff18: #ffffff18;
+    in property <color> n-ffffff1a: #ffffff1a;
+    in property <color> n-ffffff1c: #ffffff1c;
+    in property <color> n-ffffff1e: #ffffff1e;
+    in property <color> n-ffffff20: #ffffff20;
+    in property <color> n-ffffff24: #ffffff24;
+    in property <color> n-ffffff26: #ffffff26;
+    in property <color> n-ffffff2e: #ffffff2e;
+    in property <color> n-ffffff30: #ffffff30;
+    in property <color> n-ffffff40: #ffffff40;
+    in property <color> n-ffffffa0: #ffffffa0;
+    in property <color> n-ffffffc0: #ffffffc0;
+    in property <color> n-ffffffd0: #ffffffd0;
+    in property <color> n-ffffffd8: #ffffffd8;
+    in property <color> n-ffffffe0: #ffffffe0;
+    in property <color> s-00000000: #00000000;
+    in property <color> s-00000026: #00000026;
+    in property <color> s-0000002a: #0000002a;
+    in property <color> s-00000040: #00000040;
+    in property <color> s-00000060: #00000060;
+    in property <color> s-00000080: #00000080;
+    in property <color> s-00000090: #00000090;
+    in property <color> s-000000a0: #000000a0;
+    in property <color> s-000000a8: #000000a8;
+    in property <color> s-000000b0: #000000b0;
+    in property <color> s-000000c0: #000000c0;
+    // Coloured text and marks as written across the UI (warnings, errors,
+    // stars, status), named by their Dark value, deeper in Light to read on white.
+    in property <color> c-30d158: #30d158;
+    in property <color> c-4cd07d: #4cd07d;
+    in property <color> c-5e5ce6: #5e5ce6;
+    in property <color> c-64d2ff: #64d2ff;
+    in property <color> c-bf5af2: #bf5af2;
+    in property <color> c-cfc4ff: #cfc4ff;
+    in property <color> c-e0b050: #e0b050;
+    in property <color> c-e5484d: #e5484d;
+    in property <color> c-ff375f: #ff375f;
+    in property <color> c-ff453a: #ff453a;
+    in property <color> c-ff6961: #ff6961;
+    in property <color> c-ff6b5e: #ff6b5e;
+    in property <color> c-ff6b6b: #ff6b6b;
+    in property <color> c-ff9f0a: #ff9f0a;
+    in property <color> c-ffd60a: #ffd60a;
+    // An effect kind's colour (KINDS in audio_plugins.rs): Delay & Echo,
+    // Reverb, Filter & EQ, Modulation, Distortion, Dynamics, Rhythm, Other.
+    // Only the kind's icon takes it; names stay in the text colour.
+    public pure function kind-color(kind: int) -> color {
+        kind == 0 ? (root.light ? #0a84c6 : #5ac8fa)
+            : kind == 1 ? (root.light ? #4c5bd4 : #7d8bff)
+            : kind == 2 ? (root.light ? #b06f00 : #f5a524)
+            : kind == 3 ? (root.light ? #d0408a : #ff7ab6)
+            : kind == 4 ? (root.light ? #d0402e : #ff6b5a)
+            : kind == 5 ? (root.light ? #1f9580 : #40c8b0)
+            : kind == 6 ? (root.light ? #1e9e46 : #30d158)
+            : (root.light ? #7c7c80 : #8e8e93)
+    }
+
+    public pure function deck-color(deck: int) -> color {
+        deck == 0 ? root.deck1 : deck == 1 ? root.deck2 : deck == 2 ? root.deck3 : root.deck4
+    }
+
+    // Settings › Appearance › Library › Key color: 0 Accent (keys white,
+    // the ones that mix with the track playing now in the accent), 1
+    // Camelot (every key in its wheel colour, `key-wheel-color`).
+    in property <int> key-colors: 0;
+
+    // A key's colour in the track lists, by its Camelot number (0 for no
+    // key) and whether it mixes with the track playing now.
+    public pure function list-key-color(wheel: int, match: bool) -> color {
+        root.key-colors == 1 && wheel > 0 ? root.key-wheel-color(wheel)
+        : match ? root.lilac-text : root.text
+    }
+
+    // A key's colour by its Camelot number (1 to 12), round the wheel as
+    // DJ key charts colour it, so keys that mix sit in neighbouring hues;
+    // grey for no key.
+    public pure function key-wheel-color(n: int) -> color {
+        root.light ? (
+            n == 1 ? #0f9e86 : n == 2 ? #1f9a4e : n == 3 ? #4f9a1c : n == 4 ? #7d8f00
+            : n == 5 ? #9a7d00 : n == 6 ? #b36200 : n == 7 ? #c8432c : n == 8 ? #c42e63
+            : n == 9 ? #a83a9f : n == 10 ? #7a47d6 : n == 11 ? #4560d6 : n == 12 ? #1a86b8
+            : root.key-far
+        )
+        : n == 1 ? #4fe3c6 : n == 2 ? #5fe68e : n == 3 ? #93e85f : n == 4 ? #cde65c
+        : n == 5 ? #f1d35e : n == 6 ? #f4a960 : n == 7 ? #f2806c : n == 8 ? #ef6f9a
+        : n == 9 ? #dc72d4 : n == 10 ? #ad80f4 : n == 11 ? #7f95f6 : n == 12 ? #5cc3f0
+        : root.key-far
+    }
+
+    // Colours that stay the same in both appearances (text on coloured
+    // fills, the karaoke and waveform wells, status colours), named by
+    // their value. Give one a Light side here, or a meaning, as needed.
+    // Settings' sidebar icons, by page: the tile behind each white glyph.
+    out property <[color]> page-icons: [#5b6474, #3b82f6, #8C72D9, #22a67a, #e5486e, #f59e0b, #5b6474, #0ea5b7, #6b6b73];
+    in property <color> f-000000: #000000;
+    in property <color> f-00000080: #00000080;
+    in property <color> f-0000008c: #0000008c;
+    in property <color> f-00000099: #00000099;
+    in property <color> f-000000d9: #000000d9;
+    in property <color> f-0050e0: #0050e0;
+    in property <color> f-c8372d: #c8372d;
+    in property <color> f-f0a830: #f0a830;
+    in property <color> f-b4e4ff: #b4e4ff;
+    in property <color> f-e8322a: #e8322a;
+    in property <color> f-3cd25a: #3cd25a;
+    in property <color> f-3c82ff: #3c82ff;
+    in property <color> f-007aff: #007aff;
+    in property <color> f-08080a: #08080a;
+    in property <color> f-08080a00: #08080a00;
+    // The stems' colors (opendj_engine::stems::default_info), for the stem
+    // pads of a track whose stems aren't loaded yet.
+    in property <color> stem-kick: #c9444a;
+    in property <color> stem-hihat: #f4a08c;
+    in property <color> stem-bass: #3e4a94;
+    in property <color> stem-instru: #a58ae8;
+    in property <color> stem-vocal: #f2cf6a;
+    // The Session view: a meter's and slider's well, a slider's thumb, a queued clip,
+    in property <color> session-well: #0b0c0d;
+    in property <color> session-thumb: #c9cacd;
+    in property <color> session-queued: #ffd166;
+    // a soloed track, text on a clip's full colour, a clip's play line, a track
+    in property <color> session-solo: #5d8cc9;
+    // header's kind tag and dark bar, a warning tag, and the meter's four colours.
+    in property <color> session-ink: #101112;
+    in property <color> session-progress: #101112aa;
+    in property <color> session-tag: #10111259;
+    in property <color> session-tag-fill: #10111266;
+    in property <color> session-kind: #10111299;
+    in property <color> session-warning: #ffb340;
+    in property <color> session-meter-low: #4fc36a;
+    in property <color> session-meter-mid: #7ee08a;
+    in property <color> session-meter-high: #ffd166;
+    in property <color> session-meter-peak: #ff6b6b;
+    // Dimming behind a dialog over the window, and darker.
+    in property <color> scrim: #00000066;
+    in property <color> scrim-deep: #00000088;
+    // The instrument deck's scope (always on its dark well): frequency lines, level
+    in property <color> scope-grid: #ffffff12;
+    // lines, the line in Bars style, and the frequency labels.
+    in property <color> scope-level: #ffffff0d;
+    in property <color> scope-bars-line: #ffffffcc;
+    in property <color> scope-label: #ffffff73;
+    // A controller light's colour name, as its swatch in the Controller Editor.
+    in property <color> led-red: #ff453a;
+    in property <color> led-amber: #ff9f0a;
+    in property <color> led-yellow: #ffd60a;
+    in property <color> led-green: #30d158;
+    in property <color> led-blue: #0a84ff;
+    in property <color> led-cyan: #64d2ff;
+    in property <color> led-pink: #ff375f;
+    in property <color> led-purple: #bf5af2;
+    in property <color> led-other: #e5e5ea;
+    // Settings' picture of a track colour (a blue track).
+    in property <color> track-color-picture: #4a90e2;
+    in property <color> f-0c0c0e: #0c0c0e;
+    in property <color> f-101012: #101012;
+    in property <color> f-101112: #101112;
+    in property <color> f-111113: #111113;
+    in property <color> f-111114: #111114;
+    in property <color> f-121214: #121214;
+    in property <color> f-141416: #141416;
+    in property <color> f-151329: #151329;
+    in property <color> f-15140f: #15140f;
+    in property <color> f-161819: #161819;
+    in property <color> f-1a1424: #1a1424;
+    in property <color> f-1a1426: #1a1426;
+    in property <color> f-1b1230: #1b1230;
+    in property <color> f-1c1c1e: #1c1c1e;
+    in property <color> f-1d1e23: #1d1e23;
+    in property <color> f-1d7bff: #1d7bff;
+    in property <color> f-1db954: #1db954;
+    in property <color> f-1ed760: #1ed760;
+    in property <color> f-1f1f23: #1f1f23;
+    in property <color> f-1fd6c1: #1fd6c1;
+    in property <color> f-22c7e0: #22c7e0;
+    in property <color> f-232428: #232428;
+    in property <color> f-24252a: #24252a;
+    in property <color> f-26272b: #26272b;
+    in property <color> f-2a2236: #2a2236;
+    in property <color> f-2a2440: #2a2440;
+    in property <color> f-2a2533: #2a2533;
+    in property <color> f-2a2a2e: #2a2a2e;
+    in property <color> f-2c2c30: #2c2c30;
+    in property <color> f-2d6a43: #2d6a43;
+    in property <color> f-2e2e33: #2e2e33;
+    in property <color> f-303034: #303034;
+    in property <color> f-30c158: #30c158;
+    in property <color> f-30d158: #30d158;
+    in property <color> f-314359: #314359;
+    in property <color> f-33d17a: #33d17a;
+    in property <color> f-34c759: #34c759;
+    in property <color> f-36363a: #36363a;
+    in property <color> f-3fd4ee: #3fd4ee;
+    in property <color> f-46464b: #46464b;
+    in property <color> f-4a3f6e: #4a3f6e;
+    in property <color> f-4a4a4f: #4a4a4f;
+    in property <color> f-4a4c54: #4a4c54;
+    in property <color> f-4cd07d: #4cd07d;
+    in property <color> f-4fd1c5: #4fd1c5;
+    in property <color> f-5000ff: #5000ff;
+    in property <color> f-505055: #505055;
+    in property <color> f-55575f: #55575f;
+    in property <color> f-5a4d80: #5a4d80;
+    in property <color> f-5ac8fa: #5ac8fa;
+    in property <color> f-5b3fd1: #5b3fd1;
+    in property <color> f-5cb3f7: #5cb3f7;
+    in property <color> f-5e5ce6: #5e5ce6;
+    in property <color> f-62d6cd1f: #62d6cd1f;
+    in property <color> f-63b3ed: #63b3ed;
+    in property <color> f-63e6be: #63e6be;
+    in property <color> f-64d2ff: #64d2ff;
+    in property <color> f-6a2d2d: #6a2d2d;
+    in property <color> f-6b6c70: #6b6c70;
+    in property <color> f-7be495: #7be495;
+    in property <color> f-7cc4ff: #7cc4ff;
+    in property <color> f-8a78c8: #8a78c8;
+    in property <color> f-8c72d9: #8c72d9;
+    in property <color> f-8d7ff5: #8d7ff5;
+    in property <color> f-8e8e93: #8e8e93;
+    in property <color> f-8e8e94: #8e8e94;
+    in property <color> f-98989d: #98989d;
+    in property <color> f-9d9da3: #9d9da3;
+    in property <color> f-a78bfa: #a78bfa;
+    in property <color> f-af52de: #af52de;
+    in property <color> f-b4e05a: #b4e05a;
+    in property <color> f-b59aff1f: #b59aff1f;
+    in property <color> f-b5b5ba: #b5b5ba;
+    in property <color> f-b69cff: #b69cff;
+    in property <color> f-b69cff14: #b69cff14;
+    in property <color> f-b69cff1c: #b69cff1c;
+    in property <color> f-b69cff40: #b69cff40;
+    in property <color> f-b69cff55: #b69cff55;
+    in property <color> f-b8b8bec0: #b8b8bec0;
+    in property <color> f-bf5af2: #bf5af2;
+    in property <color> f-c8c8cc: #c8c8cc;
+    in property <color> f-c9a27e: #c9a27e;
+    in property <color> f-cdb9ff: #cdb9ff;
+    in property <color> f-d0d0d4: #d0d0d4;
+    in property <color> f-d13c41: #d13c41;
+    in property <color> f-d16be0: #d16be0;
+    in property <color> f-d4d4d8: #d4d4d8;
+    in property <color> f-d9263d: #d9263d;
+    in property <color> f-dddddd: #dddddd;
+    in property <color> f-e2e0ea: #e2e0ea;
+    in property <color> f-e2e2e6: #e2e2e6;
+    in property <color> f-e5484d: #e5484d;
+    in property <color> f-e64d00: #e64d00;
+    in property <color> f-ef3e6e: #ef3e6e;
+    in property <color> f-f0e8d0: #f0e8d0;
+    in property <color> f-f2cf45: #f2cf45;
+    in property <color> f-f2f2f4: #f2f2f4;
+    in property <color> f-f2f2f7: #f2f2f7;
+    in property <color> f-f3bd671f: #f3bd671f;
+    in property <color> f-f4fbff: #f4fbff;
+    in property <color> f-f577a81f: #f577a81f;
+    in property <color> f-f5824a: #f5824a;
+    in property <color> f-f5a524: #f5a524;
+    in property <color> f-f78fb3: #f78fb3;
+    in property <color> f-f8a000: #f8a000;
+    in property <color> f-fa2d48: #fa2d48;
+    in property <color> f-fc5c7d: #fc5c7d;
+    in property <color> f-ff2d55: #ff2d55;
+    in property <color> f-ff375f: #ff375f;
+    in property <color> f-ff3b30: #ff3b30;
+    in property <color> f-ff453a: #ff453a;
+    in property <color> f-ff453a2a: #ff453a2a;
+    in property <color> f-ff5500: #ff5500;
+    in property <color> f-ff5e57: #ff5e57;
+    in property <color> f-ff686f1f: #ff686f1f;
+    in property <color> f-ff6b5e: #ff6b5e;
+    in property <color> f-ff6b6b: #ff6b6b;
+    in property <color> f-ff7ae1: #ff7ae1;
+    in property <color> f-ff8fab: #ff8fab;
+    in property <color> f-ff9500: #ff9500;
+    in property <color> f-ff9f0a: #ff9f0a;
+    in property <color> f-ff9f0a14: #ff9f0a14;
+    in property <color> f-ff9f0a55: #ff9f0a55;
+    in property <color> f-ff9f0a80: #ff9f0a80;
+    in property <color> f-ffb347: #ffb347;
+    in property <color> f-ffcc00: #ffcc00;
+    in property <color> f-ffd60a: #ffd60a;
+    in property <color> f-ffe066: #ffe066;
+    in property <color> f-ffffff: #ffffff;
+    in property <color> f-ffffff08: #ffffff08;
+    in property <color> f-ffffff10: #ffffff10;
+    in property <color> f-ffffff12: #ffffff12;
+    in property <color> f-ffffff1a: #ffffff1a;
+    in property <color> f-ffffff24: #ffffff24;
+    in property <color> f-ffffff26: #ffffff26;
+    in property <color> f-ffffff33: #ffffff33;
+    in property <color> f-ffffff40: #ffffff40;
+    in property <color> f-ffffff55: #ffffff55;
+    in property <color> f-ffffff59: #ffffff59;
+    in property <color> f-ffffff66: #ffffff66;
+    in property <color> f-ffffff80: #ffffff80;
+    in property <color> f-ffffffaa: #ffffffaa;
+    in property <color> f-ffffffb0: #ffffffb0;
+    in property <color> f-ffffffd0: #ffffffd0;
+    in property <color> f-ffffffd8: #ffffffd8;
+    in property <color> f-ffffffe0: #ffffffe0;
+    in property <color> f-ffffffe6: #ffffffe6;
+}
+
+// How keys are written everywhere: Camelot ("8A") or notes ("Am").
+// Clicking a deck's key switches it.
+export global KeyNotation {
+    in-out property <bool> camelot: true;
+}
+
+// Thin black dividers that run edge to edge across their panel: each is
+// drawn past its own box by `left` and `right` (or `top` and `bottom`) to
+// cover the panel's padding, so no line stops short.
+export component EdgeLine inherits Rectangle {
+    in property <length> left;
+    in property <length> right;
+    // Black between grey panels (soft grey in Light); grey inside a black box.
+    in property <color> line-color: Theme.edge;
+    height: 1px;
+    Rectangle { x: -left; width: parent.width + left + right; height: 1px; background: root.line-color; }
+}
+
+export component EdgeVLine inherits Rectangle {
+    in property <length> top;
+    in property <length> bottom;
+    in property <color> line-color: Theme.edge;
+    width: 1px;
+    Rectangle { y: -top; width: 1px; height: parent.height + top + bottom; background: root.line-color; }
+}
+
+// Close / clear cross. Drawn, as ✕ is missing from the app's fonts and the
+// fallback glyph comes out as stacked lines.
+export component CloseIcon inherits Image {
+    in property <length> size: 10px;
+    in property <color> color: Theme.text-dim;
+    width: size;
+    height: size;
+    source: Icons.close-thin;
+    colorize: color;
+}

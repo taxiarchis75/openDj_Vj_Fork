@@ -1,0 +1,2065 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151329">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>openDJ Remote</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 256 256%22%3E%3Cdefs%3E%3C/defs%3E%3Crect x=%222%22 y=%222%22 width=%22252%22 height=%22252%22 rx=%2257%22 fill=%22%23151329%22/%3E%3Cg transform=%22translate(128 128) scale(1.12)%22%3E%3Cg transform=%22rotate(-30)%22%3E%3Ccircle cx=%22-39%22 cy=%220%22 r=%2256%22 fill=%22none%22 stroke=%22%23B69CFF%22 stroke-width=%2222%22/%3E%3Ccircle cx=%22-39%22 cy=%220%22 r=%2229%22 fill=%22none%22 stroke=%22%23B69CFF%22 stroke-width=%227%22/%3E%3Ccircle cx=%22-39%22 cy=%220%22 r=%2210%22 fill=%22%23B69CFF%22/%3E%3Ccircle cx=%2239%22 cy=%220%22 r=%2256%22 fill=%22%23151329%22 stroke=%22%23B69CFF%22 stroke-width=%2222%22/%3E%3Ccircle cx=%2239%22 cy=%220%22 r=%2229%22 fill=%22none%22 stroke=%22%23B69CFF%22 stroke-width=%227%22/%3E%3Ccircle cx=%2239%22 cy=%220%22 r=%2210%22 fill=%22%23B69CFF%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #121214; --sheet: #1c1c1f; --raised: #2a2a2e; --line: #2f2f34;
+  --text: #f4f4f6; --dim: #9a9aa2; --lilac: #b69cff; --ink: #151329;
+  --well: #1d1d21; --edge: #3a3a40; --faint: #6c6c74;
+  --wash: #ffffff10; --wash-2: #ffffff14; --track: #ffffff33;
+  --lilac-deep: color-mix(in srgb, var(--lilac) 78%, #000);
+  --lilac-soft: color-mix(in srgb, var(--lilac) 22%, var(--sheet));
+  --red: #ff6b70;
+  color-scheme: dark;
+}
+/* The app's appearance and accent (the `look` event). */
+:root.light {
+  --bg: #f2f2f5; --sheet: #ffffff; --raised: #e6e6ea; --line: #d6d6dc;
+  --text: #18181b; --dim: #5f5f68; --ink: #ffffff;
+  --well: #ececf0; --edge: #c4c4cc; --faint: #9a9aa2;
+  --wash: #0000000a; --wash-2: #0000000f; --track: #00000026;
+  color-scheme: light;
+}
+:root.light .big { background: var(--text); color: var(--bg); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+body {
+  font: 16px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-user-select: none; user-select: none; overflow: hidden;
+}
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+input { font: inherit; color: inherit; }
+.hidden { display: none !important; }
+svg { display: block; }
+.ico { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Now playing */
+#nowView {
+  position: fixed; left: 0; right: 0; display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 10px) 24px calc(env(safe-area-inset-bottom) + 14px);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lilac) 38%, var(--bg)) 0%, color-mix(in srgb, var(--lilac) 16%, var(--bg)) 45%, var(--bg) 100%);
+  transition: background 0.6s;
+}
+#nowView > * { flex-shrink: 0; }
+.top { display: flex; align-items: center; justify-content: space-between; height: 44px; }
+.top .mid { text-align: center; line-height: 1.2; min-width: 0; }
+.top .mid b { font-size: 13px; letter-spacing: 1.2px; }
+.top .mid small { display: block; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); margin-right: 5px; vertical-align: 1px; }
+.dot.on { background: var(--lilac); }
+.iconbtn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 22px; }
+.iconbtn:active { background: var(--wash-2); }
+.cover {
+  margin: 14px auto 0; width: auto; height: clamp(120px, calc(100dvh - 510px - var(--tt) - var(--tb) - env(safe-area-inset-top) - env(safe-area-inset-bottom)), min(420px, 100vw - 48px)); aspect-ratio: 1; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(135deg, var(--lilac-deep), color-mix(in srgb, var(--lilac) 45%, #1a1a1e)); box-shadow: 0 16px 40px rgba(0,0,0,.45); position: relative; flex-shrink: 0;
+}
+.cover img { width: 100%; height: 100%; object-fit: cover; display: block; position: relative; z-index: 1; }
+.cover .ph, .art .ph { position: absolute; inset: 0; display: grid; place-items: center; color: #ffffffa0; }
+.status { margin-top: 18px; font-size: 22px; font-weight: 750; line-height: 1.2; min-height: 27px; letter-spacing: -.2px; }
+.status.quiet { color: var(--dim); font-weight: 600; font-size: 18px; }
+.track { display: flex; align-items: flex-end; gap: 12px; margin-top: auto; padding-top: 14px; }
+.track .txt { flex: 1; min-width: 0; }
+.track h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track p { margin: 3px 0 0; color: var(--dim); font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track .meta { text-align: right; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.5; }
+.track .meta b { color: var(--text); }
+.bar { position: relative; height: 4px; border-radius: 2px; background: var(--track); margin-top: 18px; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; background: #fff; border-radius: 2px; }
+.bar i::after { content: ""; position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 6px; background: #fff; }
+.bar s { position: absolute; top: 0; bottom: 0; background: var(--lilac); opacity: .8; border-radius: 2px; }
+.times { display: flex; justify-content: space-between; color: var(--dim); font-size: 13px; margin-top: 9px; font-variant-numeric: tabular-nums; }
+.controls { display: grid; grid-template-columns: 1fr 1fr auto 1fr 1fr; justify-items: center; align-items: center; margin: 14px 0 0; }
+.controls .side { width: 52px; height: 52px; display: grid; place-items: center; color: var(--text); border-radius: 26px; }
+.controls .side:active { background: var(--wash-2); }
+.controls .side:disabled { opacity: .35; }
+.controls .side .ico { width: 28px; height: 28px; }
+.controls .side.lit { color: var(--lilac); }
+.big { width: 76px; height: 76px; border-radius: 38px; background: #fff; color: #111; display: grid; place-items: center; }
+.big:active { transform: scale(.96); }
+.big svg { width: 30px; height: 30px; fill: currentColor; }
+.volume { display: grid; grid-template-columns: auto 1fr 40px; gap: 10px; align-items: center; margin-top: 14px; padding: 4px 12px; border-radius: 12px; background: var(--wash); color: var(--text); }
+.volume label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; }
+.volume input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; }
+.volume input[type=range]::-webkit-slider-thumb { margin-top: -10px; }
+.volume .ico { width: 20px; height: 20px; }
+.volume output { color: var(--dim); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.volume input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--lilac) var(--fill, 0%), var(--track) var(--fill, 0%)); }
+.volume input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--lilac); }
+.next {
+  display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 10px; border-radius: 12px; background: var(--wash); text-align: left; width: 100%;
+}
+.next .art { width: 40px; height: 40px; }
+.next .txt { flex: 1; min-width: 0; }
+.next small { color: var(--lilac); font-size: 12px; font-weight: 700; letter-spacing: .4px; }
+.next div div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+.next .lock { color: var(--dim); }
+.bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+.where { display: flex; align-items: center; gap: 8px; color: var(--lilac); font-size: 14px; min-width: 0; }
+.where span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.where .ico { width: 20px; height: 20px; flex-shrink: 0; }
+
+/* Full screen panels: queue, edit, search */
+.panel {
+  position: fixed; inset: 0; background: var(--sheet); display: flex; flex-direction: column;
+  transform: translateY(100%); transition: transform .28s cubic-bezier(.2,.8,.2,1); z-index: 5;
+  padding-top: env(safe-area-inset-top);
+}
+.panel.open { transform: none; }
+.grab { width: 44px; height: 5px; border-radius: 3px; background: #ffffff40; margin: 8px auto 0; }
+.phead { display: flex; align-items: flex-start; gap: 10px; padding: 12px 20px 6px; }
+.phead .ttl { flex: 1; min-width: 0; }
+.phead h2 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.4px; }
+.phead h2 em { font-style: normal; color: var(--lilac); font-size: 20px; }
+.phead small { display: block; color: var(--dim); font-size: 14px; margin-top: 3px; }
+.phead small b { color: var(--lilac); font-weight: 600; }
+.pill { background: var(--raised); border-radius: 18px; padding: 8px 16px; font-weight: 650; font-size: 15px; white-space: nowrap; }
+.pill:active { filter: brightness(1.3); }
+.pill.round { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; }
+.pill.lilac { background: var(--lilac); color: var(--ink); }
+.list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 0 12px; overscroll-behavior: contain; }
+.list:empty::after { content: attr(data-empty); display: block; padding: 40px 30px; color: var(--dim); text-align: center; }
+.row { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 20px; min-height: 64px; position: relative; background: var(--sheet); touch-action: pan-y; }
+.row.dragging { background: #2d2640; box-shadow: 0 8px 24px rgba(0,0,0,.6); z-index: 2; }
+.art { width: 52px; height: 52px; border-radius: 5px; overflow: hidden; flex-shrink: 0; position: relative; background: linear-gradient(135deg, color-mix(in srgb, var(--lilac) 30%, var(--sheet)), color-mix(in srgb, var(--lilac) 12%, var(--sheet))); }
+.art img { width: 100%; height: 100%; object-fit: cover; display: block; position: relative; z-index: 1; }
+.art .ph .ico { width: 20px; height: 20px; }
+.row .txt { flex: 1; min-width: 0; }
+.row .t { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .a { color: var(--dim); font-size: 14px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.playing .t { color: var(--lilac); }
+.head { font-size: 15px; font-weight: 700; padding: 14px 20px 6px; }
+.row .m { color: var(--dim); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; line-height: 1.45; }
+.row .m b { color: var(--text); font-weight: 600; }
+.grip { width: 44px; height: 44px; display: grid; place-items: center; color: var(--dim); touch-action: none; flex-shrink: 0; }
+.grip .ico { width: 22px; height: 22px; }
+.eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; margin-right: 6px; vertical-align: -1px; }
+.eq i { width: 3px; background: var(--lilac); border-radius: 1px; animation: eq 1s infinite ease-in-out; }
+.eq i:nth-child(2) { animation-delay: -.3s; } .eq i:nth-child(3) { animation-delay: -.6s; }
+.eq.still i { animation: none; height: 5px; }
+@keyframes eq { 0%,100% { height: 4px; } 50% { height: 12px; } }
+.tag { color: var(--lilac); font-size: 12px; font-weight: 700; letter-spacing: .3px; }
+.check { width: 26px; height: 26px; border-radius: 13px; border: 2px solid #ffffff55; flex-shrink: 0; display: grid; place-items: center; }
+.row.sel .check { background: var(--lilac); border-color: var(--lilac); color: var(--ink); }
+.check .ico { width: 16px; height: 16px; stroke-width: 3; opacity: 0; }
+.row.sel .check .ico { opacity: 1; }
+.row.fixed .check { visibility: hidden; }
+.dock { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 10px 16px calc(env(safe-area-inset-bottom) + 12px); background: var(--sheet); }
+.dock button { background: var(--raised); border-radius: 14px; padding: 12px 4px 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.dock button:active { filter: brightness(1.3); }
+.dock button.lit { color: var(--lilac); }
+.dock .ico { width: 24px; height: 24px; }
+.actions { display: flex; gap: 10px; padding: 10px 16px calc(env(safe-area-inset-bottom) + 12px); align-items: center; background: var(--sheet); }
+.actions .pill:disabled { opacity: .4; }
+.searchbar .pill { flex-shrink: 0; }
+.searchbar { display: flex; gap: 10px; align-items: center; padding: 12px 16px 8px; }
+.searchbar label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; background: var(--raised); border-radius: 12px; padding: 0 12px; }
+.searchbar label .ico { width: 20px; height: 20px; color: var(--dim); flex-shrink: 0; }
+.searchbar input { flex: 1; min-width: 0; background: none; border: 0; padding: 12px 0; font-size: 17px; outline: none; -webkit-appearance: none; appearance: none; }
+.searchbar input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.found { color: var(--dim); font-size: 13px; padding: 0 20px 6px; min-height: 18px; }
+.add { height: 34px; padding: 0 12px; border-radius: 17px; background: var(--raised); font-size: 14px; font-weight: 650; white-space: nowrap; }
+.add.plus { width: 34px; padding: 0; background: var(--lilac); color: var(--ink); display: grid; place-items: center; }
+.add.plus .ico { width: 18px; height: 18px; stroke-width: 2.6; }
+.add.done { background: none; color: var(--lilac); }
+
+/* Bottom sheets */
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 20; display: flex; align-items: flex-end; opacity: 0; transition: opacity .2s; }
+.scrim.open { opacity: 1; }
+.sheet { width: 100%; max-width: 560px; margin: 0 auto; background: var(--raised); border-radius: 18px 18px 0 0; padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px); transform: translateY(30px); transition: transform .2s; max-height: 85vh; overflow-y: auto; }
+.scrim.open .sheet { transform: none; }
+.sheet h3 { margin: 10px 4px 12px; font-size: 18px; }
+.sheet .sub { color: var(--dim); font-size: 13px; margin: -6px 4px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet .opt { display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: left; padding: 14px; border-radius: 12px; font-size: 16px; }
+.sheet .opt:active { background: var(--wash); }
+.sheet .opt.on { color: var(--lilac); font-weight: 650; }
+.sheet .opt.on::after { content: "✓"; }
+.sheet .opt.danger { color: var(--red); }
+.sheet .group { color: var(--dim); font-size: 12px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; margin: 14px 4px 4px; }
+.sheet .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 2px 8px; }
+.sheet .chip { padding: 9px 14px; border-radius: 18px; background: var(--wash); font-size: 15px; }
+.sheet .chip.on { background: var(--lilac); color: var(--ink); font-weight: 650; }
+.level { display: grid; grid-template-columns: 64px 1fr 44px; gap: 10px; align-items: center; padding: 6px 4px; }
+.level label { font-weight: 600; font-size: 15px; }
+.level output { color: var(--dim); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; height: 34px; background: transparent; -webkit-appearance: none; appearance: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--track); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: #fff; margin-top: -11px; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--track); }
+input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 0; }
+.wide { width: 100%; padding: 14px; border-radius: 12px; font-weight: 650; margin-top: 8px; background: var(--wash); }
+.wide.lilac { background: var(--lilac); color: var(--ink); }
+.wide.red { color: var(--red); background: rgba(255,107,112,.12); }
+
+.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 96px); transform: translate(-50%, 20px); background: #fff; color: #111; padding: 10px 16px; border-radius: 20px; font-size: 14px; font-weight: 600; opacity: 0; transition: .2s; z-index: 40; max-width: 86vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.offline { position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: 50%; transform: translateX(-50%); background: var(--lilac); color: var(--ink); padding: 6px 14px; border-radius: 14px; font-size: 13px; font-weight: 650; z-index: 50; }
+
+.pair { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; background: linear-gradient(180deg, #3b2d66, var(--bg)); }
+.pair .logo { font-size: 30px; font-weight: 800; }
+.pair .logo span { color: var(--lilac); }
+.pair p { color: var(--dim); margin: 8px auto 24px; max-width: 320px; }
+.pin { width: 230px; text-align: center; font-size: 30px; letter-spacing: 8px; background: var(--wash); border: 1.5px solid #ffffff22; border-radius: 14px; padding: 12px; font-variant-numeric: tabular-nums; }
+.pin:focus { outline: none; border-color: var(--lilac); }
+.pair .wide { width: 230px; }
+.err { color: var(--red); min-height: 20px; margin-top: 14px; font-size: 14px; }
+.tip { color: var(--dim); font-size: 13px; margin-top: 30px; }
+
+/* Pages: a top bar like the app's on wide screens (the page picker on the
+   left, the logo in the middle), tabs along the bottom on phones */
+:root { --tt: 0px; --tb: 0px; }
+body.tabbed:not(.wide) { --tb: calc(58px + env(safe-area-inset-bottom)); }
+body.tabbed.wide { --tt: calc(48px + env(safe-area-inset-top)); }
+#nowView { top: var(--tt); bottom: var(--tb); }
+body.tabbed.wide #nowView { padding-top: 10px; }
+body.tabbed:not(.wide) #nowView { padding-bottom: 14px; }
+.tabs { position: fixed; left: 0; right: 0; z-index: 4; display: flex; background: #161618; bottom: 0; height: var(--tb); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--line); justify-content: space-around; }
+.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--dim); font-size: 11px; font-weight: 600; }
+.tabs .ico { width: 24px; height: 24px; }
+.tabs button.on { color: var(--lilac); }
+body.wide .tabs { display: none; }
+.topbar { position: fixed; left: 0; right: 0; top: 0; height: var(--tt); z-index: 4; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
+  padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); background: #141416; border-bottom: 1px solid #000; }
+body:not(.wide) .topbar { display: none; }
+/* The top bar stays dark in light mode, as the app's. */
+.topbar .clock, .topbar .loadbtn { color: #f4f4f6; }
+.topbar .tl, .topbar .tr { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.topbar .tr { justify-content: flex-end; }
+.topbar .logo { height: 22px; display: flex; }
+.topbar .logo svg { height: 100%; width: auto; }
+.pagepick { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 12px; border-radius: 8px; background: var(--raised); font-size: 14px; font-weight: 600; }
+.pagepick .ico { width: 18px; height: 18px; }
+.pagepick .chev { width: 14px; height: 14px; color: var(--dim); }
+.pmenu { position: fixed; z-index: 30; left: max(12px, env(safe-area-inset-left)); top: calc(var(--tt) + 4px); background: var(--well); border: 1px solid var(--edge); border-radius: 10px; padding: 5px; min-width: 200px; box-shadow: 0 12px 30px #000a; }
+.pmenu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 7px; font-size: 15px; text-align: left; }
+.pmenu button .ico { width: 18px; height: 18px; }
+.pmenu button.on { background: var(--lilac-deep); color: #fff; }
+.pmenu button:disabled { color: var(--faint); cursor: default; }
+.pmenu button small { margin-left: auto; font-size: 11px; font-weight: 700; letter-spacing: .4px; color: var(--faint); }
+.clock { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; color: var(--text); margin-left: 8px; }
+.decksel { display: flex; gap: 3px; flex-shrink: 0; }
+.decksel button { width: 32px; height: 32px; border-radius: 7px; background: var(--raised); color: var(--dim); font-weight: 700; font-size: 14px; position: relative; }
+.decksel button.on { background: var(--lilac); color: var(--ink); }
+.decksel button.playing::after { content: ""; position: absolute; left: 7px; right: 7px; bottom: 3px; height: 2px; border-radius: 1px; background: #59d98e; }
+.loadbtn { height: 32px; padding: 0 12px; border-radius: 7px; box-shadow: inset 0 0 0 1.5px #44444b; font-size: 12px; font-weight: 700; letter-spacing: .5px; }
+body:not(.deckpage) .topbar .decksel, body:not(.deckpage) .topbar .loadbtn { display: none; }
+
+/* Deck page, as the app's 2-Deck: flat keys on a dark key bed, a flush pad
+   block, the phrase bar under the overview */
+#deckView {
+  --key: #161618; --key-line: #353538; --key-text: #f2f2f7; --key-off: #8e8e93;
+  --sw: #111113; --sw-line: #2c2c31; --sw-off: #6f6d78; --sw-on-line: color-mix(in srgb, var(--lilac) 60%, #111113);
+  --bed: #0c0c0e; --pad: #1a1a1d; --pad-lit: #232327; --tab: #131315; --tab-on: #1f1f22;
+  --play: #30d158; --cue: #ffcc00; --wave-bg: #0c0c0e;
+  --key-up: #ff9f0a; --key-down: #5ac8fa;
+  position: fixed; left: 0; right: 0; top: var(--tt); bottom: var(--tb); display: grid; gap: 8px; padding: 8px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+  grid-template-columns: 62px 148px minmax(0, 1fr) 156px; grid-template-rows: auto clamp(96px, 15vh, 160px) minmax(0, 1fr);
+  grid-template-areas: "head head head head" "wave wave wave wave" "pitch trans pads chan"; }
+:root.light #deckView {
+  --key: #ffffff; --key-line: #c4c4cc; --key-text: #18181b; --key-off: #5f5f68;
+  --sw: #f6f6f8; --sw-line: #d0d0d6; --sw-off: #7a7a84; --sw-on-line: var(--lilac);
+  --bed: #c9c9d0; --pad: #f4f4f6; --pad-lit: #e4e4ea; --tab: #e6e6ea; --tab-on: #f4f4f6; --play: #1fa84a; --cue: #d9a400;
+}
+body.port #deckView { grid-template-rows: auto clamp(120px, 15vh, 200px) minmax(0, 1fr); }
+#deckView canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#deckView button { touch-action: none; }
+/* The header: cover, title and artist, the phrase counter, time left,
+   tempo and key, the overview with its phrase bar underneath */
+#deckView .dhead { grid-area: head; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 0 10px; min-width: 0; }
+#deckView .cover { width: 84px; height: 84px; border-radius: 6px; overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--lilac) 30%, var(--sheet)), color-mix(in srgb, var(--lilac) 12%, var(--sheet))); display: grid; place-items: center; font-size: 26px; font-weight: 800; color: #ffffffd0; }
+#deckView .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#deckView .dinfo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+#deckView .drow { display: flex; align-items: center; gap: 14px; min-width: 0; height: 44px; }
+#deckView .dt { flex: 1; min-width: 0; }
+#deckView .dt b { display: block; font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#deckView .dt span { display: block; color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The phrase counter: the beat in the bar, the next phrase and when, and
+   the bar's four beats */
+#deckView .pc { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); height: 38px; min-width: 120px; font-variant-numeric: tabular-nums; }
+#deckView .pc > b { font-size: 26px; font-weight: 600; min-width: 16px; text-align: center; }
+#deckView .pc small { display: block; font-size: 12px; font-weight: 600; letter-spacing: .3px; margin-bottom: 4px; white-space: nowrap; min-height: 15px; }
+#deckView .pc .sq { display: flex; gap: 3px; }
+#deckView .pc .sq i { width: 18px; height: 8px; border-radius: 2px; background: var(--edge); }
+#deckView .pc .sq i.on { background: var(--c, #e8e8ee); }
+#deckView .pc .sq i.on.one { background: #e8e8ee; }
+#deckView .dtime { font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.5px; min-width: 92px; text-align: right; }
+#deckView .dtime.end { color: var(--red); }
+#deckView .dbpm { text-align: right; font-variant-numeric: tabular-nums; line-height: 1.1; min-width: 56px; }
+#deckView .dbpm b { display: block; font-size: 20px; font-weight: 600; }
+#deckView .dbpm span { font-size: 10px; font-weight: 700; color: var(--dim); letter-spacing: .8px; }
+/* The key it plays in, with the shift tag (orange up, blue down), and
+   ‹ KEY ›: a semitone down, match the other deck, a semitone up */
+#deckView .keybox { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 84px; }
+#deckView .kname { display: flex; align-items: center; gap: 6px; height: 24px; }
+#deckView .kname b { font-size: 18px; font-weight: 600; }
+#deckView .kname.mix b { color: #59d98e; }
+#deckView .kname i { font-style: normal; font-size: 11px; font-weight: 800; color: #141416; border-radius: 4px; padding: 1px 4px; line-height: 15px; background: var(--key-up); }
+#deckView .kname i.dn { background: var(--key-down); }
+#deckView .kname i:empty { display: none; }
+#deckView .kb2 { display: grid; grid-template-columns: 22px auto 22px; align-items: center; gap: 2px; }
+#deckView .kb2 button { color: var(--key-off); font-size: 15px; height: 22px; }
+#deckView .kb2 .kbtn { font-size: 10px; font-weight: 600; letter-spacing: .6px; padding: 0 8px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--key-line); color: var(--key-text); }
+#deckView .kb2 .kbtn.on { color: var(--lilac); box-shadow: inset 0 0 0 1px var(--lilac); background: color-mix(in srgb, var(--lilac) 14%, transparent); }
+#deckView .kb2 button.down { color: var(--lilac); }
+#deckView .ovw { background: var(--wave-bg); border-radius: 3px; overflow: hidden; }
+#deckView .ov { height: 34px; }
+#deckView .phr { position: relative; height: 16px; margin-top: 2px; }
+#deckView .phr:empty { display: none; }
+#deckView .phr i { position: absolute; top: 0; bottom: 0; font: 600 10px/16px -apple-system, sans-serif; letter-spacing: .6px; text-align: center; font-style: normal; color: color-mix(in srgb, var(--c) 70%, #fff); background: color-mix(in srgb, var(--c) 28%, #0c0c0e); box-shadow: inset 1px 0 0 #0c0c0e; overflow: hidden; white-space: nowrap; }
+#deckView .phr i.now { background: var(--c); color: #fff; }
+#deckView .phr i.past { opacity: .55; }
+#deckView .wv { grid-area: wave; position: relative; border-radius: 6px; overflow: hidden; background: var(--wave-bg); min-height: 0; }
+#deckView .wv .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #9a9aa2; font-size: 15px; text-align: center; padding: 0 20px; }
+/* Keys as the app's ControlButton, switches as its quieter switch pill */
+#deckView .k { background: var(--key); box-shadow: inset 0 0 0 1px var(--key-line); color: var(--key-text); border-radius: 6px; height: 36px; padding: 0 10px; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+#deckView .k.on { background: color-mix(in srgb, var(--lilac) 14%, var(--key)); box-shadow: inset 0 0 0 1px var(--lilac); color: var(--lilac); }
+#deckView .k.sw { background: var(--sw); box-shadow: inset 0 0 0 1px var(--sw-line); color: var(--sw-off); font-weight: 500; border-radius: 7px; }
+#deckView .k.sw.on { background: color-mix(in srgb, var(--lilac) 12%, var(--sw)); box-shadow: inset 0 0 0 1px var(--sw-on-line); color: var(--lilac); }
+#deckView .down { filter: brightness(1.4); }
+#deckView .trans { grid-area: trans; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+#deckView .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#deckView .nudge { height: 40px; border-radius: 6px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; background: var(--key); box-shadow: inset 0 0 0 1px var(--key-line); color: var(--key-off); font-size: 10px; font-weight: 600; letter-spacing: .4px; }
+#deckView .nudge button { height: 100%; color: var(--key-text); }
+#deckView .nudge button.down { background: var(--wash-2); }
+#deckView .grow { flex: 1; }
+#deckView .tp { display: flex; flex-direction: column; gap: 8px; }
+#deckView .tp button { height: 52px; border-radius: 6px; font-weight: 700; font-size: 14px; background: var(--key); }
+#deckView .tp .mini { display: none; }
+#deckView .play { box-shadow: inset 0 0 0 1px var(--key-line); color: var(--key-text); }
+#deckView .play::before { content: ""; display: block; margin: auto; width: 0; height: 0; border-left: 16px solid currentColor; border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
+#deckView .play.on { box-shadow: inset 0 0 0 2px var(--play); color: var(--play); }
+#deckView .cue { box-shadow: inset 0 0 0 1px var(--key-line); color: var(--key-text); }
+#deckView .cue.down { box-shadow: inset 0 0 0 2px var(--cue); color: var(--cue); filter: none; }
+/* The pad block, flush as the app's: Q in the corner, the page tabs, the
+   A/B banks down the side, the pads, and the bar under them (loop in and
+   out, loop length, the stem buttons) */
+#deckView .padcol { grid-area: pads; display: flex; min-height: 0; min-width: 0; }
+#deckView .pblock { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: 34px minmax(0, 1fr) 42px; background: var(--bed); gap: 1px; border: 1px solid var(--bed); border-radius: 4px; overflow: hidden; }
+#deckView .corner { background: var(--key); color: var(--key-off); font-weight: 700; font-size: 14px; }
+#deckView .corner.on { color: var(--lilac); }
+#deckView .seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--bed); }
+#deckView .seg button { display: grid; place-items: center; background: var(--tab); color: var(--key-off); font-size: 14px; font-weight: 500; border-radius: 2px 2px 0 0; white-space: nowrap; overflow: hidden; }
+#deckView .seg button.on { background: var(--tab-on); color: var(--key-text); font-weight: 600; }
+#deckView .side { display: grid; grid-template-rows: 1fr 1fr; gap: 1px; background: var(--bed); }
+#deckView .side button { background: var(--key); color: var(--key-off); font-weight: 600; font-size: 14px; }
+#deckView .side button.on { background: color-mix(in srgb, var(--lilac) 12%, var(--key)); color: var(--lilac); }
+#deckView .side.off button { color: transparent; pointer-events: none; }
+#deckView .pads { min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: 1fr 1fr; gap: 1px; background: var(--bed); }
+#deckView .pad { position: relative; background: var(--pad); display: grid; place-items: center; min-height: 0; min-width: 0; overflow: hidden; padding: 0 8px; }
+#deckView .pad b { font-size: 15px; font-weight: 500; color: var(--key-off); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#deckView .pad.set b { color: var(--key-text); opacity: .82; }
+#deckView .pad i { position: absolute; left: 12%; right: 12%; bottom: 20%; height: 3px; border-radius: 2px; background: var(--edge); opacity: .5; }
+#deckView .pad.set i { background: var(--c); opacity: 1; }
+#deckView .pad.lit { background: var(--pad-lit); }
+#deckView .pad.lit b { color: var(--key-text); opacity: 1; font-weight: 700; }
+#deckView .pad.lit i { box-shadow: 0 0 8px var(--c); }
+#deckView .pad.down { filter: brightness(1.3); }
+#deckView .pbar { grid-column: 1 / -1; display: flex; gap: 1px; background: var(--bed); min-width: 0; }
+#deckView .pbar > button, #deckView .pbar .lstep, #deckView .pbar .flex, #deckView .pbar .stems button { background: var(--key); color: var(--key-text); font-size: 13px; font-weight: 600; }
+#deckView .pbar > button { padding: 0 16px; }
+#deckView .pbar .flex { flex: 1; }
+#deckView .pbar .lstep { display: flex; align-items: stretch; }
+#deckView .pbar .lstep button { padding: 0 12px; font-size: 17px; color: var(--key-text); }
+#deckView .pbar .lstep .mid { font-size: 15px; min-width: 40px; color: var(--key-off); }
+#deckView .pbar .lstep.on .mid, #deckView #dkOut.on { color: var(--lilac); }
+#deckView .pbar .stems { display: flex; gap: 1px; }
+#deckView .pbar .stems button { width: 46px; display: grid; place-items: center; color: var(--sw-off); }
+#deckView .pbar .stems button svg { width: 16px; height: 16px; }
+#deckView .pbar .stems button.on { color: var(--lilac); background: color-mix(in srgb, var(--lilac) 12%, var(--key)); }
+#deckView .pbar .stems.off { display: none; }
+/* Raised (Settings › Appearance › Buttons): keys lit from above */
+:root.raised #deckView .k, :root.raised #deckView .tp button, :root.raised #deckView .pad, :root.raised #deckView .corner, :root.raised #deckView .side button,
+:root.raised #deckView .seg button, :root.raised #deckView .pbar > button, :root.raised #deckView .pbar .lstep, :root.raised #deckView .pbar .flex, :root.raised #deckView .pbar .stems button, :root.raised #deckView .nudge {
+  background-image: linear-gradient(#ffffff12, #ffffff00 55%, #00000026); }
+:root.raised #deckView { --bed: #060607; }
+:root.raised.light #deckView { --bed: #a9a9b2; }
+:root.raised #deckView .pblock, :root.raised #deckView .pads, :root.raised #deckView .seg, :root.raised #deckView .side, :root.raised #deckView .pbar, :root.raised #deckView .pbar .stems { gap: 2px; }
+/* The channel strip: one side of the 2-Deck mixer */
+#deckView .chan { grid-area: chan; background: #0d0d0f; border-radius: 10px; padding: 10px 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-height: 0; }
+:root.light #deckView .chan { background: var(--sheet); }
+#deckView .knobs { display: flex; flex-direction: column; align-items: center; gap: 14px; min-height: 0; }
+#deckView .fcol { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; }
+#deckView .fwrap { flex: 1; min-height: 0; display: flex; gap: 6px; width: 100%; justify-content: center; }
+#deckView .kn { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; color: var(--dim); letter-spacing: .8px; touch-action: none; }
+#deckView .knob { width: 42px; height: 42px; border-radius: 50%; position: relative; }
+#deckView .knob::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #3a3a40, #222226); box-shadow: 0 1px 3px #000c; }
+#deckView .knob i { position: absolute; left: 50%; top: calc(50% - 14px); width: 2px; height: 10px; margin-left: -1px; background: #fff; transform-origin: 50% 14px; z-index: 1; border-radius: 1px; }
+#deckView .fader { position: relative; touch-action: none; }
+#deckView .fader::before { content: ""; position: absolute; left: 50%; top: 10px; bottom: 10px; width: 4px; margin-left: -2px; background: var(--raised); border-radius: 2px; }
+#deckView .fader .fill { position: absolute; left: 50%; width: 4px; margin-left: -2px; bottom: 10px; background: var(--lilac); border-radius: 2px; }
+#deckView .fader .cap { position: absolute; left: 50%; width: 44px; margin-left: -22px; height: 26px; margin-top: -13px; border-radius: 7px; background: linear-gradient(#4a4a50, #333338); box-shadow: 0 2px 6px #000b; }
+#deckView .fader .cap::after { content: ""; position: absolute; left: 9px; right: 9px; top: 12px; height: 2px; background: #e8e8ee; border-radius: 1px; }
+#deckView .vf { width: 44px; }
+#deckView .vu { width: 7px; margin: 10px 0; position: relative; background: linear-gradient(to top, #59d98e 0 60%, #ffe066 60% 85%, #ff5c6c 85%);
+  -webkit-mask: repeating-linear-gradient(to top, #000 0 4px, transparent 4px 6px); mask: repeating-linear-gradient(to top, #000 0 4px, transparent 4px 6px); }
+#deckView .vu i { position: absolute; left: 0; right: 0; top: 0; background: var(--raised); height: 100%; }
+#deckView .pfl { width: 40px; height: 32px; border-radius: 8px; background: none; color: var(--dim); display: grid; place-items: center; }
+#deckView .pfl .ico { width: 22px; height: 22px; }
+#deckView .pfl.on { color: var(--lilac); background: var(--lilac-soft); }
+/* The tempo column, on the left as on the app's left deck: the tempo with
+   its menu, the fader (track grey, no fill) with the key lock padlock on
+   its inner side, and a slim SYNC under it */
+#deckView .pitch { grid-area: pitch; display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-height: 0; }
+#deckView .pitch .v { display: flex; justify-content: center; gap: 3px; align-items: baseline; font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; padding: 4px 0; border-radius: 6px; }
+#deckView .pitch .v small, #deckView .hpitch .lbl small { color: var(--key-off); font-size: 10px; }
+#deckView .pitch .v.down { background: var(--wash-2); }
+#deckView .pitch .fw { flex: 1; position: relative; min-height: 0; }
+#deckView .pitch .fader { position: absolute; inset: 0; }
+#deckView .pitch .fader .zero, #deckView .hpitch .fader .zero { position: absolute; left: 4px; right: 4px; top: 50%; height: 1px; background: var(--edge); }
+#deckView .pitch .fader .cap { width: 50px; margin-left: -25px; background: linear-gradient(#3a3a40, #2a2a2e); }
+#deckView .fader[data-fader="rate"].drag .cap::after, #deckView .fader[data-fader="rate"]:hover .cap::after { background: var(--lilac); }
+#deckView .lock { position: absolute; left: calc(50% + 28px); top: 50%; margin-top: -10px; width: 18px; height: 20px; color: var(--sw-off); display: grid; place-items: center; z-index: 2; }
+#deckView .lock svg { width: 11px; height: 15px; }
+#deckView .lock.on { color: var(--lilac); }
+#deckView .pitch .k.slim { height: 30px; font-size: 11px; font-weight: 600; letter-spacing: .5px; background: var(--sw); box-shadow: inset 0 0 0 1px var(--sw-line); color: var(--key-off); border-radius: 0; padding: 0; }
+#deckView .pitch .k.slim.on { color: var(--lilac); box-shadow: inset 0 0 0 1px var(--sw-on-line); background: color-mix(in srgb, var(--lilac) 10%, var(--sw)); }
+#deckView .tmenu { position: fixed; z-index: 25; background: var(--well); border: 1px solid var(--edge); border-radius: 10px; padding: 5px; min-width: 180px; box-shadow: 0 12px 30px #000a; display: flex; flex-direction: column; }
+#deckView .tmenu.hidden { display: none; }
+#deckView .tmenu button { text-align: left; padding: 10px 12px; border-radius: 7px; font-size: 15px; }
+#deckView .tmenu button.down { background: var(--wash-2); filter: none; }
+#deckView .tmenu .sw::after { content: "Off"; float: right; color: var(--faint); font-size: 13px; margin-left: 16px; }
+#deckView .tmenu .sw.on::after { content: "On"; color: var(--lilac); }
+#deckView .hpitch { display: none; }
+#deckView .lbl { font-size: 12px; font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; }
+#deckView .phonesel { display: none; }
+
+/* Phones upright: one column */
+body:not(.wide) #deckView { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(90px, 1fr) auto auto auto auto;
+  grid-template-areas: "sel" "head" "wave" "pads" "hpitch" "trans" "chan"; gap: 8px; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; }
+body:not(.wide) #deckView .phonesel { grid-area: sel; display: flex; gap: 8px; align-items: center; }
+body:not(.wide) #deckView .phonesel .loadbtn { margin-left: auto; }
+body:not(.wide) #deckView .dhead { grid-template-columns: 52px minmax(0, 1fr); }
+body:not(.wide) #deckView .cover { width: 52px; height: 52px; font-size: 18px; }
+body:not(.wide) #deckView .drow { height: auto; gap: 10px; }
+body:not(.wide) #deckView .pc, body:not(.wide) #deckView .dbpm { display: none; }
+body:not(.wide) #deckView .dtime { font-size: 20px; min-width: 0; }
+body:not(.wide) #deckView .keybox { min-width: 0; }
+body:not(.wide) #deckView .ov { height: 24px; }
+body:not(.wide) #deckView .ovw { grid-column: 1 / 3; }
+body:not(.wide) #deckView .dinfo { display: contents; }
+body:not(.wide) #deckView .padcol { height: clamp(190px, 34vh, 300px); }
+body:not(.wide) #deckView .pblock { grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: 30px minmax(0, 1fr) 40px; }
+body:not(.wide) #deckView .seg button { font-size: 12px; }
+body:not(.wide) #deckView .corner { font-size: 12px; }
+body:not(.wide) #deckView .pbar > button { padding: 0 10px; }
+body:not(.wide) #deckView .pbar .lstep button { padding: 0 8px; }
+body:not(.wide) #deckView .pbar .stems button { width: 38px; }
+body:not(.wide) #deckView .pad b { font-size: 13px; }
+body:not(.wide) #deckView .pitch { display: none; }
+body:not(.wide) #deckView .hpitch { grid-area: hpitch; display: grid; grid-template-columns: 64px 1fr 22px; gap: 10px; align-items: center; }
+body:not(.wide) #deckView .hpitch .lock { position: static; margin: 0; }
+body:not(.wide) #deckView .hpitch .fader { height: 36px; }
+body:not(.wide) #deckView .hpitch .fader::before { left: 10px; right: 10px; top: 50%; bottom: auto; width: auto; height: 4px; margin: -2px 0 0; }
+body:not(.wide) #deckView .hpitch .fader .cap { top: 5px; height: 26px; width: 22px; margin: 0 0 0 -11px; background: linear-gradient(#3a3a40, #2a2a2e); }
+body:not(.wide) #deckView .hpitch .fader .cap::after { left: 10px; right: auto; top: 5px; bottom: 5px; width: 2px; height: auto; }
+body:not(.wide) #deckView .hpitch .fader .zero { left: 50%; right: auto; top: 6px; bottom: 6px; width: 1px; height: auto; }
+body:not(.wide) #deckView .trans { flex-direction: row; align-items: center; }
+body:not(.wide) #deckView .trans > :not(.tp) { display: none; }
+body:not(.wide) #deckView .tp { flex: 1; flex-direction: row; }
+body:not(.wide) #deckView .tp button { flex: 1; height: 48px; }
+body:not(.wide) #deckView .tp .mini { display: grid; height: 48px; }
+body:not(.wide) #deckView .chan { grid-template-columns: 1fr; padding: 8px 10px; }
+body:not(.wide) #deckView .knobs { flex-direction: row; }
+body:not(.wide) #deckView .fcol { flex-direction: row; }
+body:not(.wide) #deckView .fwrap { height: 36px; }
+body:not(.wide) #deckView .vf { width: auto; flex: 1; }
+body:not(.wide) #deckView .vf::before { left: 10px; right: 10px; top: 50%; bottom: auto; width: auto; height: 4px; margin: -2px 0 0; }
+body:not(.wide) #deckView .vf .fill { top: 50%; height: 4px; margin: -2px 0 0; left: 10px; bottom: auto; width: auto; }
+body:not(.wide) #deckView .vf .cap { top: 5px; width: 22px; margin: 0 0 0 -11px; }
+body:not(.wide) #deckView .vf .cap::after { left: 10px; right: auto; top: 5px; bottom: 5px; width: 2px; height: auto; }
+body:not(.wide) #deckView .vu { display: none; }
+body:not(.wide) #deckView .knob { width: 36px; height: 36px; }
+body:not(.wide) #deckView .knob i { top: calc(50% - 11px); height: 8px; transform-origin: 50% 11px; }
+@media (max-height: 640px) { body:not(.wide) #deckView .chan { display: none; } }
+/* A phone on its side: the waveform, transport, pads and pitch only */
+body.short.tabbed.wide { --tt: calc(42px + env(safe-area-inset-top)); }
+body.short .topbar .logo { height: 16px; }
+body.short #deckView { grid-template-columns: 56px 128px minmax(0, 1fr); grid-template-rows: auto minmax(50px, 1fr) 186px; grid-template-areas: "head head head" "wave wave wave" "pitch trans pads"; gap: 6px; padding-top: 6px; padding-bottom: 6px; }
+body.short #deckView .dhead { grid-template-columns: 40px minmax(0, 1fr); }
+body.short #deckView .cover { width: 40px; height: 40px; font-size: 14px; }
+body.short #deckView .drow { height: 40px; }
+body.short #deckView .ovw, body.short #deckView .chan, body.short #deckView .nudge, body.short #deckView .dbpm, body.short #deckView .trans > .row2 { display: none; }
+body.short #deckView .dtime { font-size: 20px; }
+body.short #deckView .tp button { height: 46px; }
+body.short #deckView .pblock { grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: 28px minmax(0, 1fr) 36px; }
+body.short #deckView .seg button { font-size: 12px; }
+body.short #deckView .pad i { bottom: 12%; }
+body.short #deckView .pitch .lock { display: none; }
+
+/* Load onto a deck: the collection as a table on wide screens */
+.chips { display: flex; gap: 6px; padding: 0 16px 8px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chips button { flex-shrink: 0; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--raised); font-size: 13px; font-weight: 600; color: var(--dim); white-space: nowrap; }
+.chips button.on { background: var(--lilac-soft); color: var(--lilac); box-shadow: inset 0 0 0 1.5px var(--lilac); }
+.chips button:disabled { opacity: .4; }
+.row .m .mix, .cols .mix { color: #59d98e; }
+.cols { display: none; }
+body.wide #searchView.load .cols { display: grid; }
+body.wide #searchView.load .row, .cols { grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1fr) 64px 52px 56px 112px; gap: 14px; align-items: center; }
+body.wide #searchView.load .row { display: grid; min-height: 52px; padding: 6px 20px; cursor: pointer; }
+body.wide #searchView.load .row:active { background: #2a2a30; }
+body.wide #searchView.load .row .art { width: 40px; height: 40px; }
+body.wide #searchView.load .row .txt { display: contents; }
+body.wide #searchView.load .row .t { font-size: 15px; }
+body.wide #searchView.load .row .a { font-size: 15px; margin: 0; }
+body.wide #searchView.load .row .c { font-size: 15px; font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
+body.wide #searchView.load .row .c.dim { color: var(--dim); }
+.cols { padding: 4px 20px 6px; font-size: 12px; color: var(--dim); font-weight: 600; border-bottom: 1px solid var(--line); }
+.cols span:nth-child(n+4) { text-align: right; }
+#searchView.load .row { cursor: pointer; }
+#searchView.load .row .c { display: none; }
+body.wide #searchView.load .row .c { display: block; }
+body.wide #searchView.load .row .m { display: none; }
+body.wide #searchView.load .row .c.mix { color: #59d98e; }
+#searchView .lnote { font-size: 12px; font-weight: 700; color: var(--dim); text-align: right; white-space: nowrap; }
+#searchView .lnote.warn { color: #ffb347; }
+#searchView .lnote.done { color: var(--lilac); }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8z" fill="currentColor"/><path d="M19 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></symbol>
+  <symbol id="i-mix" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M3 6h13M3 12h13M3 18h9M17 15v6l4-3z"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><path d="M4 8h16M4 12h16M4 16h16"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-level" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19.5 5.5a9 9 0 0 1 0 13"/></symbol>
+  <symbol id="i-disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-fx" viewBox="0 0 24 24"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></symbol>
+  <symbol id="i-phones" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.5"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></symbol>
+</svg>
+
+<section id="pairView" class="pair hidden">
+  <div class="logo">openDJ <span>Remote</span></div>
+  <p>Scan the QR code under REMOTE in openDJ, or type the PIN shown there.</p>
+  <input id="pin" class="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" aria-label="PIN">
+  <button id="pairBtn" class="wide lilac">Pair</button>
+  <div id="pairErr" class="err"></div>
+  <div class="tip">Your phone and the computer need to be on the same Wi-Fi.</div>
+</section>
+
+<section id="nowView" class="hidden">
+  <div class="top">
+    <button class="iconbtn" id="levelsTop" aria-label="Levels"><svg class="ico"><use href="#i-level"/></svg></button>
+    <div class="mid"><b><span id="dot" class="dot"></span>AUTOMIX</b><small id="topSub"></small></div>
+    <button class="iconbtn" id="moreTop" aria-label="More"><svg class="ico"><use href="#i-dots"/></svg></button>
+  </div>
+  <div class="cover" id="cover"><div class="ph"><svg class="ico" style="width:64px;height:64px;stroke-width:1.2"><use href="#i-note"/></svg></div></div>
+  <div class="status" id="status"></div>
+  <div class="track">
+    <div class="txt"><h1 id="title"></h1><p id="artist"></p></div>
+    <div class="meta" id="meta"></div>
+  </div>
+  <div class="bar" id="bar"><s id="mixZone" class="hidden"></s><i id="progress" style="width:0"></i></div>
+  <div class="times"><span id="elapsed">0:00</span><span id="left">-0:00</span></div>
+  <div class="controls">
+    <button class="side" id="orderBtn" aria-label="Order"><svg class="ico"><use href="#i-shuffle"/></svg></button>
+    <button class="side" id="mixBtn" aria-label="Mix length and style"><svg class="ico"><use href="#i-mix"/></svg></button>
+    <button class="big" id="playBtn" aria-label="Play"><svg><use id="playIcon" href="#i-play"/></svg></button>
+    <button class="side" id="mixNowBtn" aria-label="Mix now"><svg class="ico"><use href="#i-next"/></svg></button>
+    <button class="side" id="timerBtn" aria-label="Sleep timer"><svg class="ico"><use href="#i-timer"/></svg></button>
+  </div>
+  <div class="volume">
+    <label for="nowVolume"><svg class="ico"><use href="#i-level"/></svg>Volume</label>
+    <input type="range" min="0" max="1000" value="0" data-level="master" id="nowVolume" aria-label="Master volume">
+    <output id="nowVolumeOut">0%</output>
+  </div>
+  <button class="next" id="nextCard"></button>
+  <div class="bottom">
+    <div class="where"><svg class="ico"><use href="#i-laptop"/></svg><span id="where">openDJ</span></div>
+    <button class="iconbtn" id="queueBtn" aria-label="Queue"><svg class="ico"><use href="#i-queue"/></svg></button>
+  </div>
+</section>
+
+<section id="queueView" class="panel">
+  <button class="grab" id="queueClose" aria-label="Close"></button>
+  <div class="phead">
+    <div class="ttl"><h2>Queue</h2><small id="queueSub"></small></div>
+    <button class="pill round lilac" id="addBtn" aria-label="Add tracks"><svg class="ico" style="width:20px;height:20px;stroke-width:2.6"><use href="#i-plus"/></svg></button>
+    <button class="pill" id="editBtn">Edit</button>
+  </div>
+  <div class="list" id="queue" data-empty="The Automix list is empty. Tap + to add tracks."></div>
+  <div class="dock">
+    <button id="dMix"><svg class="ico"><use href="#i-mix"/></svg>Mix</button>
+    <button id="dOrder"><svg class="ico"><use href="#i-shuffle"/></svg>Order</button>
+    <button id="dLevels"><svg class="ico"><use href="#i-level"/></svg>Levels</button>
+    <button id="dTimer"><svg class="ico"><use href="#i-timer"/></svg><span id="timerLabel">Timer</span></button>
+  </div>
+</section>
+
+<section id="editView" class="panel">
+  <div class="grab" style="visibility:hidden"></div>
+  <div class="phead">
+    <div class="ttl"><h2>Edit queue <em id="selCount"></em></h2><small>Tap tracks to pick them, drag ≡ to move one.</small></div>
+    <button class="pill round" id="editClose" aria-label="Done"><svg class="ico" style="width:18px;height:18px"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="list" id="editList" data-empty="Nothing to edit."></div>
+  <div class="actions">
+    <button class="pill" id="eAll">All</button>
+    <button class="pill" id="eNext" disabled>Play next</button>
+    <button class="pill" id="eEnd" disabled>To end</button>
+    <button class="pill" id="eRemove" disabled style="color:var(--red)">Remove</button>
+  </div>
+</section>
+
+<section id="searchView" class="panel">
+  <div class="searchbar">
+    <label><svg class="ico"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search your collection" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label>
+    <button class="pill lilac" id="searchDone">Done</button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="found" id="found">Try a title, an artist, bpm:120-124, key:8A or crate:Warm-up.</div>
+  <div class="cols"><span></span><span>Title</span><span>Artist</span><span>BPM</span><span>Key</span><span>Time</span><span></span></div>
+  <div class="list" id="results"></div>
+</section>
+
+<nav id="tabs" class="tabs hidden">
+  <button data-tab="automix"><svg class="ico"><use href="#i-queue"/></svg>Automix</button>
+  <button data-tab="deck"><svg class="ico"><use href="#i-disc"/></svg>Deck</button>
+</nav>
+
+<header id="topbar" class="topbar hidden">
+  <div class="tl"><button class="pagepick" id="pageBtn"><svg class="ico" id="pageIco"><use href="#i-disc"/></svg><span id="pageName">Deck</span><svg class="ico chev"><use href="#i-down"/></svg></button></div>
+  <div class="logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="316.87 223.80 1601.13 294.40" role="img" aria-label="openDJ"><defs><linearGradient id="rlink" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#E1D5FF"/><stop offset="1" stop-color="#9972F3"/></linearGradient><clipPath id="rlko"><path clip-rule="evenodd" d="M-130-90H130V90H-130ZM39-65A65 65 0 0 0 39 65A65 65 0 0 0 39-65Z"/></clipPath></defs><g transform="translate(488.93 371.00) scale(1.7420)"><g transform="rotate(-30)"><g clip-path="url(#rlko)"><circle cx="-39" cy="0" r="56" fill="none" stroke="url(#rlink)" stroke-width="18"/><circle cx="-39" cy="0" r="29" fill="none" stroke="url(#rlink)" stroke-width="4"/><circle cx="-39" cy="0" r="7" fill="url(#rlink)"/></g><circle cx="39" cy="0" r="56" fill="none" stroke="url(#rlink)" stroke-width="18"/><circle cx="39" cy="0" r="29" fill="none" stroke="url(#rlink)" stroke-width="4"/><circle cx="39" cy="0" r="7" fill="url(#rlink)"/></g></g><g fill="#FAFAFA" fill-rule="evenodd"><path d="M836 290H898C938 290 958 315 940 359L930 383C917 417 894 435 856 435H793C754 435 736 412 750 373L761 343C772 312 800 290 836 290Z M835 323H879C902 323 910 333 901 355L891 380C885 394 873 401 853 401H809C789 401 781 392 789 374L800 348C806 332 818 323 835 323Z"/><path d="M982 289H1084C1125 289 1148 314 1134 351L1121 382C1106 417 1083 435 1040 435H970L944 499H903Z M1016 322H1072C1091 322 1101 332 1093 349L1080 379C1074 393 1060 401 1043 401H981L1007 330C1009 325 1012 322 1016 322Z"/><path d="M1222 289H1293C1323 289 1339 307 1327 335C1318 359 1297 374 1270 374H1183C1175 392 1182 401 1200 401H1295L1282 435H1186C1145 435 1128 411 1144 370L1154 343C1168 308 1192 289 1222 289Z M1193 347H1270C1280 347 1286 340 1289 331C1291 325 1287 322 1280 322H1224C1207 322 1199 331 1193 347Z"/><path d="M1364 289H1469C1508 289 1525 310 1510 347L1475 435H1435L1469 348C1476 330 1471 322 1453 322H1391L1348 435H1307Z"/><path d="M1578 243H1697C1757 243 1789 277 1770 332C1752 390 1713 435 1636 435H1499Z M1619 277H1678C1716 277 1730 296 1718 328C1701 374 1668 401 1625 401H1559L1607 285C1609 280 1613 277 1619 277Z"/><path d="M1821 315H1918L1864 426C1844 474 1804 499 1747 499H1663L1681 455H1743C1777 455 1800 443 1818 406L1844 351C1846 348 1843 347 1840 347H1807Z"/></g></svg></div>
+  <div class="tr">
+    <div class="decksel"><button>1</button><button>2</button><button>3</button><button>4</button></div>
+    <button class="loadbtn">LOAD</button>
+    <span class="clock" id="clock"></span>
+  </div>
+</header>
+<div id="pageMenu" class="pmenu hidden">
+  <button data-tab="automix"><svg class="ico"><use href="#i-queue"/></svg>Automix</button>
+  <button data-tab="deck"><svg class="ico"><use href="#i-disc"/></svg>Deck</button>
+  <button disabled><svg class="ico"><use href="#i-fx"/></svg>FX<small>SOON</small></button>
+  <button disabled><svg class="ico"><use href="#i-grid"/></svg>Session<small>SOON</small></button>
+</div>
+
+<section id="deckView" class="hidden">
+  <div class="phonesel"><div class="decksel"><button>1</button><button>2</button><button>3</button><button>4</button></div><button class="loadbtn">LOAD</button></div>
+  <div class="dhead">
+    <div class="cover" id="dkArt"></div>
+    <div class="dinfo">
+      <div class="drow">
+        <div class="dt"><b id="dkTitle">No track</b><span id="dkArtist"></span></div>
+        <div class="pc" id="dkCount"><b id="dkBeat">–</b><div><small id="dkNext"></small><span class="sq" id="dkSq"><i></i><i></i><i></i><i></i></span></div></div>
+        <div class="dtime" id="dkLeft">-0:00</div>
+        <div class="dbpm"><b id="dkBpm">–</b><span>BPM</span></div>
+        <div class="keybox">
+          <div class="kname" id="dkKeyBox"><b id="dkKey">–</b><i id="dkShift"></i></div>
+          <div class="kb2"><button data-h="pitch_down" aria-label="Key down">‹</button><button class="kbtn" data-h="key_match" id="dkMatch">KEY</button><button data-h="pitch_up" aria-label="Key up">›</button></div>
+        </div>
+      </div>
+      <div class="ovw"><div class="ov"><canvas id="dkOv"></canvas></div><div class="phr" id="dkPhr"></div></div>
+    </div>
+  </div>
+  <div class="wv"><canvas id="dkWave"></canvas><div class="empty" id="dkEmpty">Tap LOAD to put a track on this deck.</div></div>
+  <div class="pitch">
+    <button class="v" id="dkTempoBtn"><span id="dkPitch">0.0%</span><small>▾</small></button>
+    <div class="fw">
+      <div class="fader" data-fader="rate"><div class="zero"></div><div class="cap"></div></div>
+      <button class="lock" data-t="keylock" aria-label="Key lock"><svg viewBox="0 0 11 15"><rect x="0" y="6" width="11" height="9" rx="1.5" fill="currentColor"/><path d="M2.5 6V4a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+    </div>
+    <button class="k slim" data-t="sync_enabled">SYNC</button>
+  </div>
+  <div class="tmenu hidden" id="dkTempoMenu">
+    <button data-tm="reset">Reset tempo</button>
+    <button data-tm="keylock" class="sw">Key lock</button>
+    <button data-tm="sync_key">Match key</button>
+    <button data-tm="reset_key">Reset key</button>
+  </div>
+  <div class="trans">
+    <div class="row2"><button class="k sw" data-t="slip_enabled">Slip</button><button class="k sw" data-h="reverse">Reverse</button></div>
+    <div class="nudge"><button data-h="rate_temp_down" aria-label="Nudge back">◀</button><span>NUDGE</span><button data-h="rate_temp_up" aria-label="Nudge on">▶</button></div>
+    <div class="grow"></div>
+    <div class="tp"><button class="play" data-t="play" aria-label="Play"></button><button class="k sw mini" data-t="sync_enabled">SYNC</button><button class="cue" data-h="cue_default">CUE</button></div>
+  </div>
+  <div class="padcol">
+    <div class="pblock">
+      <button class="corner" data-t="quantize" aria-label="Quantize">Q</button>
+      <div class="seg" id="dkModes"><button data-m="cue" class="on">Hot cues</button><button data-m="loop">Beat loop</button><button data-m="jump">Beat jump</button><button data-m="key">Key shift</button></div>
+      <div class="side" id="dkBanks"><button data-bank="0">A</button><button data-bank="1">B</button></div>
+      <div class="pads" id="dkPads"></div>
+      <div class="pbar">
+        <span class="flex"></span>
+        <button data-h="loop_in">IN</button><button data-h="loop_out" id="dkOut">OUT</button>
+        <span class="lstep" id="dkLoop"><button data-h="loop_halve" aria-label="Halve loop">‹</button><button class="mid" data-h="beatloop_activate">4</button><button data-h="loop_double" aria-label="Double loop">›</button></span>
+        <span class="stems" id="dkStems"><button data-stem="instrumental" aria-label="Instrumental"><svg viewBox="0 0 16 16"><path d="M6 12.5V3.2l7-1.7v9.3" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="4.2" cy="12.6" rx="2.2" ry="1.8" fill="currentColor"/><ellipse cx="11.2" cy="11" rx="2.2" ry="1.8" fill="currentColor"/></svg></button><button data-stem="acapella" aria-label="Acapella"><svg viewBox="0 0 16 16"><circle cx="11" cy="5" r="3.2" fill="currentColor"/><path d="M9 7.5 3 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></span>
+      </div>
+    </div>
+  </div>
+  <div class="chan">
+    <div class="knobs">
+      <div class="kn" data-knob="eq_high"><div class="knob"><i></i></div>HI</div>
+      <div class="kn" data-knob="eq_mid"><div class="knob"><i></i></div>MID</div>
+      <div class="kn" data-knob="eq_low"><div class="knob"><i></i></div>LOW</div>
+      <div class="kn" data-knob="filter"><div class="knob"><i></i></div>FILTER</div>
+    </div>
+    <div class="fcol">
+      <div class="kn" data-knob="pregain"><div class="knob"><i></i></div>GAIN</div>
+      <div class="fwrap"><div class="fader vf" data-fader="volume"><div class="fill"></div><div class="cap"></div></div><div class="vu"><i id="dkVu"></i></div></div>
+      <button class="pfl" data-t="pfl" aria-label="Headphones"><svg class="ico"><use href="#i-phones"/></svg></button>
+    </div>
+  </div>
+  <div class="hpitch">
+    <button class="lbl" id="dkTempoBtn2"><span id="dkPitch2">0.0%</span> ▾</button>
+    <div class="fader" data-fader="rate"><div class="zero"></div><div class="cap"></div></div>
+    <button class="lock" data-t="keylock" aria-label="Key lock"><svg viewBox="0 0 11 15"><rect x="0" y="6" width="11" height="9" rx="1.5" fill="currentColor"/><path d="M2.5 6V4a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+  </div>
+</section>
+
+<div id="scrim" class="scrim hidden"><div class="sheet" id="sheet"></div></div>
+<div id="toast" class="toast"></div>
+<div id="offline" class="offline hidden">Reconnecting to openDJ…</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const STORE = "opendj-remote";
+let memory = null;
+function loadCreds() { try { return JSON.parse(localStorage.getItem(STORE)) || memory; } catch (e) { return memory; } }
+function saveCreds(c) { memory = c; try { c ? localStorage.setItem(STORE, JSON.stringify(c)) : localStorage.removeItem(STORE); } catch (e) {} }
+
+function deviceName() {
+  const ua = navigator.userAgent;
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/iPhone/.test(ua)) return "iPhone";
+  const m = ua.match(/Android[^;]*;\s*([^;)]+?)(?:\s+Build|\))/);
+  if (m && m[1] && !/^(K|wv)$/.test(m[1])) return m[1].trim();
+  if (/Android/.test(ua)) return "Android phone";
+  return "Browser";
+}
+
+let pairCode = null;
+{
+  const m = location.hash.match(/pair=([0-9a-f]+)/i);
+  if (m) { pairCode = m[1]; history.replaceState(null, "", location.pathname); }
+}
+
+let ws = null, nextId = 1, pending = new Map(), retry = 0, authed = false, retryTimer = 0, artKey = "";
+const state = { automix: null, now: null, mixer: null };
+
+function call(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    if (!ws || ws.readyState !== 1) { reject(new Error("Not connected")); return; }
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+function act(method, params) { return call(method, params).catch(e => { toast(e.message); throw e; }); }
+
+function connect() {
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.onopen = () => { retry = 0; $("dot").classList.add("on"); login(); };
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+    if (m.event) { onEvent(m.event, m.data); return; }
+    const p = pending.get(m.id); if (!p) return; pending.delete(m.id);
+    m.error ? p.reject(Object.assign(new Error(m.error.message), m.error)) : p.resolve(m.result);
+  };
+  ws.onclose = () => {
+    $("dot").classList.remove("on");
+    pending.forEach(p => p.reject(new Error("Disconnected"))); pending.clear();
+    if (authed) $("offline").classList.remove("hidden");
+    authed = false;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++));
+  };
+}
+
+async function login() {
+  try {
+    let r;
+    if (pairCode) {
+      const code = pairCode; pairCode = null;
+      r = await call("pair", { code, name: deviceName() });
+      saveCreds({ device: r.device, token: r.token });
+    } else {
+      const c = loadCreds();
+      if (!c) { showPair(""); return; }
+      r = await call("hello", c);
+    }
+    artKey = r.art_key || "";
+    authed = true;
+    $("offline").classList.add("hidden");
+    $("pairView").classList.add("hidden");
+    showTab(tab);
+    keepAwake();
+    drawAll();
+    drawDeck();
+  } catch (e) {
+    if (e.unpaired) saveCreds(null);
+    showPair(e.message);
+  }
+}
+
+function showPair(msg) {
+  $("nowView").classList.add("hidden");
+  $("deckView").classList.add("hidden");
+  $("tabs").classList.add("hidden");
+  $("topbar").classList.add("hidden");
+  $("pageMenu").classList.add("hidden");
+  document.body.classList.remove("tabbed", "deckpage");
+  $("pairView").classList.remove("hidden");
+  $("pairErr").textContent = msg || "";
+}
+
+$("pairBtn").onclick = async () => {
+  const pin = $("pin").value.replace(/\D/g, "");
+  if (pin.length !== 6) { $("pairErr").textContent = "The PIN has 6 digits."; return; }
+  try {
+    const r = await call("pair", { pin, name: deviceName() });
+    saveCreds({ device: r.device, token: r.token });
+    $("pin").value = "";
+    pairCode = null; login.call(null);
+  } catch (e) { $("pairErr").textContent = e.message; }
+};
+$("pin").addEventListener("keydown", e => { if (e.key === "Enter") $("pairBtn").click(); });
+
+function onEvent(name, data) {
+  if (name === "revoked") { saveCreds(null); authed = false; showPair("This phone was removed in openDJ. Pair it again to carry on."); return; }
+  if (name === "look") { applyLook(data); return; }
+  if (deckEvent(name, data)) return;
+  state[name] = data;
+  if (name === "automix") { drawNow(); drawQueue(); drawEdit(); refreshSheet(); }
+  if (name === "now") { drawNow(); drawQueue(); }
+  if (name === "mixer") { drawTimer(); drawVolume(); refreshSheet(); }
+}
+// Follows openDJ's appearance (light or dark) and accent colour.
+function applyLook(look) {
+  const root = document.documentElement;
+  root.classList.toggle("light", !!look.light);
+  root.classList.toggle("raised", !!look.raised);
+  if (/^#[0-9a-f]{6}$/i.test(look.accent || "")) root.style.setProperty("--lilac", look.accent);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = getComputedStyle(root).getPropertyValue("--bg").trim();
+}
+function drawAll() { drawNow(); drawQueue(); drawEdit(); drawTimer(); drawVolume(); }
+
+let toastTimer = 0;
+function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200); }
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function time(s) {
+  if (!(s >= 0)) return "0:00";
+  s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0");
+}
+const artUrl = (id, size) => id && artKey ? `/art/${id}?s=${size}&k=${artKey}` : "";
+// A small cover with a note behind it, shown if there's no art.
+function art(id, cls = "art") {
+  const src = artUrl(id, 96);
+  return `<div class="${cls}"><div class="ph"><svg class="ico"><use href="#i-note"/></svg></div>${src ? `<img src="${src}" alt="" loading="lazy" onerror="this.remove()">` : ""}</div>`;
+}
+
+/* ---------- Now playing ---------- */
+let shownCover = null;
+function drawNow() {
+  const a = state.automix, n = state.now;
+  if (!a || !n) return;
+  const has = !!n.title;
+  $("title").textContent = has ? n.title : "Nothing playing";
+  $("artist").textContent = has ? n.artist : (a.queue.length ? "Press play to start Automix" : "Add tracks to the queue");
+  $("meta").innerHTML = has ? `DECK ${n.deck}<br><b>${n.bpm ? Number(n.bpm).toFixed(1) : ""}</b> ${esc(n.key)}` : "";
+  $("progress").style.width = (has ? n.position * 100 : 0) + "%";
+  const z = $("mixZone");
+  if (n.mix_from != null) { z.classList.remove("hidden"); z.style.left = n.mix_from * 100 + "%"; z.style.width = Math.max(0.6, (n.mix_to - n.mix_from) * 100) + "%"; }
+  else z.classList.add("hidden");
+  $("elapsed").textContent = time(has ? n.elapsed : 0);
+  $("left").textContent = "-" + time(has ? n.left : 0);
+  const coverId = has ? n.art : null;
+  if (coverId !== shownCover) {
+    shownCover = coverId;
+    const src = artUrl(coverId, 640);
+    $("cover").innerHTML = `<div class="ph"><svg class="ico" style="width:64px;height:64px;stroke-width:1.2"><use href="#i-note"/></svg></div>` + (src ? `<img src="${src}" alt="" onerror="this.remove()">` : "");
+  }
+  // The status line: what Automix is doing, in its own words.
+  const st = $("status");
+  const text = a.on ? (a.status || "Automix is on") : a.paused ? "Paused" : a.status || "Automix is off";
+  st.textContent = text;
+  st.classList.toggle("quiet", !a.on);
+  $("topSub").textContent = a.on ? `${a.lengths[a.length]} · ${a.styles[a.style]}` : "Off";
+  $("where").textContent = `openDJ · ${a.queue.length - a.fixed} up next`;
+  const playing = a.on && n.playing;
+  $("playIcon").setAttribute("href", playing ? "#i-pause" : "#i-play");
+  $("playBtn").setAttribute("aria-label", playing ? "Pause" : "Play");
+  $("mixNowBtn").disabled = !a.on;
+  // The next track: the first one on the list after what's playing.
+  const next = a.queue.find(t => t.state !== "playing");
+  const card = $("nextCard");
+  if (n.into) {
+    setHTML(card, `${art(n.into.art)}<div class="txt"><small>MIXING IN NOW</small><div>${esc(n.into.title)} · <span style="color:var(--dim)">${esc(n.into.artist)}</span></div></div>`);
+  } else if (next) {
+    const when = a.mix_in != null ? `IN ${time(a.mix_in)}` : "";
+    setHTML(card, `${art(next.art)}<div class="txt"><small>NEXT ${when}</small><div>${esc(next.title)} · <span style="color:var(--dim)">${esc(next.artist)}</span></div></div>${next.state === "locked" ? '<svg class="ico lock" style="width:18px;height:18px"><use href="#i-lock"/></svg>' : ""}`);
+  } else {
+    setHTML(card, `<div class="txt"><small>NEXT</small><div style="color:var(--dim)">Nothing queued. Tap to add tracks.</div></div>`);
+  }
+}
+
+$("playBtn").onclick = () => {
+  const a = state.automix, n = state.now;
+  if (a && a.on && n && n.playing) act("transport.pause");
+  else act("transport.play");
+};
+$("mixNowBtn").onclick = () => act("automix.mix_now").then(() => toast("Mixing now"));
+$("orderBtn").onclick = () => openSheet("order");
+$("mixBtn").onclick = () => openSheet("mix");
+$("timerBtn").onclick = () => openSheet("timer");
+$("levelsTop").onclick = () => openSheet("levels");
+$("moreTop").onclick = () => openSheet("more");
+$("queueBtn").onclick = () => openPanel("queueView");
+$("nextCard").onclick = () => openPanel("queueView");
+
+/* ---------- Panels ---------- */
+function openPanel(id) { $(id).classList.add("open"); }
+function closePanel(id) { $(id).classList.remove("open"); }
+$("queueClose").onclick = () => closePanel("queueView");
+$("editBtn").onclick = () => { selected.clear(); drawEdit(); openPanel("editView"); };
+$("editClose").onclick = () => { selected.clear(); closePanel("editView"); };
+$("addBtn").onclick = () => { drawChips(); openPanel("searchView"); runSearch(); setTimeout(() => $("search").focus(), 300); };
+$("searchDone").onclick = () => {
+  $("search").blur(); closePanel("searchView");
+  setTimeout(() => { loadDeck = null; $("searchView").classList.remove("load"); }, 300);
+  searchSeq++;
+  setTimeout(() => { $("search").value = ""; chipsOn.clear(); results = []; lastTotal = 0; drawResults(); }, 300);
+};
+// Swiping a panel's header down closes it.
+for (const id of ["queueView", "searchView"]) {
+  let y0 = null;
+  const p = $(id);
+  p.addEventListener("touchstart", e => { if (!e.target.closest(".list")) y0 = e.touches[0].clientY; }, { passive: true });
+  p.addEventListener("touchend", e => {
+    if (y0 != null && e.changedTouches[0].clientY - y0 > 70) id === "searchView" ? $("searchDone").click() : closePanel(id);
+    y0 = null;
+  });
+}
+
+/* ---------- Queue ---------- */
+// Replaces a list only when it changed, so a tap isn't lost and covers
+// don't flicker when the time to the next mix ticks down.
+// Only the children that changed are swapped.
+function setHTML(el, html) {
+  html = html.replace(/>\s+</g, "><").trim();
+  if (el._html === html) return;
+  el._html = html;
+  const t = document.createElement("template"); t.innerHTML = html;
+  const now = [...el.children], next = [...t.content.children];
+  if (now.length !== next.length || el.childNodes.length !== now.length || t.content.childNodes.length !== next.length) { el.innerHTML = html; return; }
+  next.forEach((n, i) => { if (now[i].outerHTML !== n.outerHTML) now[i].replaceWith(n); });
+}
+function rowMeta(t) { return `<div class="m"><b>${t.bpm ? Math.round(t.bpm) : ""}</b> <span class="${t.mix ? "mix" : ""}">${esc(t.key)}</span><br>${time(t.time)}</div>`; }
+function drawQueue() {
+  const a = state.automix; if (!a) return;
+  const n = state.now || {};
+  $("queueSub").innerHTML = a.queue.length
+    ? `${time(a.total)} · ${a.queue.length} song${a.queue.length === 1 ? "" : "s"}${a.on ? ` · <b>${esc(a.lengths[a.length])} ${esc(a.styles[a.style])}</b>` : ""}`
+    : "";
+  if (drag) return;
+  // Automix takes a track off the list once it's mixed in, so the one
+  // playing comes from the deck when it isn't on the list.
+  const heads = a.on && n.title && !a.queue.some(t => t.state === "playing");
+  const nowRow = heads ? `<div class="head">Now playing</div><div class="row playing">${art(n.art)}
+      <div class="txt"><div class="t"><span class="eq${n.playing ? "" : " still"}"><i></i><i></i><i></i></span>${esc(n.title)}</div><div class="a">${esc(n.artist)}</div></div>
+      <div class="m"><b>${n.bpm ? Math.round(n.bpm) : ""}</b> ${esc(n.key)}</div></div>${a.queue.length ? '<div class="head">Next up</div>' : ""}` : "";
+  setHTML($("queue"), nowRow + a.queue.map((t, i) => {
+    const fixed = i < a.fixed;
+    const lead = t.state === "playing" ? `<span class="eq${n.playing ? "" : " still"}"><i></i><i></i><i></i></span>` : "";
+    const tag = t.state === "waiting" ? '<span class="tag">ON DECK · </span>' : t.state === "locked" ? '<span class="tag">MIXING SOON · </span>' : "";
+    const end = t.state === "playing" ? "" : fixed
+      ? '<span class="grip" title="Mixing soon"><svg class="ico"><use href="#i-lock"/></svg></span>'
+      : '<span class="grip" aria-label="Drag to move"><svg class="ico"><use href="#i-grip"/></svg></span>';
+    return `<div class="row${t.state === "playing" ? " playing" : ""}${fixed ? " fixed" : ""}" data-i="${i}" data-id="${t.id}">
+      ${art(t.art)}
+      <div class="txt"><div class="t">${lead}${esc(t.title)}</div><div class="a">${tag}${esc(t.artist)}</div></div>
+      ${rowMeta(t)}${end}</div>`;
+  }).join(""));
+}
+
+$("queue").addEventListener("click", e => {
+  if (e.target.closest(".grip") || dragMoved) return;
+  const row = e.target.closest(".row[data-id]"); if (!row) return;
+  openSheet("track", +row.dataset.id);
+});
+
+// Dragging by the grip, in the queue and in Edit.
+let drag = null, dragMoved = false;
+function startDrag(list, e) {
+  const grip = e.target.closest(".grip"); if (!grip) return;
+  const row = grip.closest(".row"); if (!row || row.classList.contains("fixed") || row.classList.contains("playing")) return;
+  e.preventDefault();
+  const rows = [...list.querySelectorAll(".row[data-i]")];
+  drag = { list, row, from: +row.dataset.i, to: +row.dataset.i, y: e.clientY, h: row.offsetHeight, rows, id: +row.dataset.id };
+  dragMoved = false;
+  row.classList.add("dragging");
+  grip.setPointerCapture(e.pointerId);
+}
+function moveDrag(e) {
+  if (!drag) return;
+  const dy = e.clientY - drag.y;
+  if (Math.abs(dy) > 4) dragMoved = true;
+  drag.row.style.transform = `translateY(${dy}px)`;
+  const min = state.automix.fixed;
+  drag.to = Math.max(min, Math.min(drag.rows.length - 1, drag.from + Math.round(dy / drag.h)));
+  drag.rows.forEach((r, i) => {
+    if (r === drag.row) return;
+    let shift = 0;
+    if (drag.to > drag.from && i > drag.from && i <= drag.to) shift = -drag.h;
+    if (drag.to < drag.from && i < drag.from && i >= drag.to) shift = drag.h;
+    r.style.transform = shift ? `translateY(${shift}px)` : "";
+    r.style.transition = "transform .15s";
+  });
+}
+function endDrag() {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.to !== d.from) {
+    const q = state.automix.queue; q.splice(d.to, 0, q.splice(d.from, 1)[0]);
+    act("automix.move", { id: d.id, to: d.to }).catch(() => {});
+  }
+  drawQueue(); drawEdit();
+  setTimeout(() => dragMoved = false, 50);
+}
+for (const id of ["queue", "editList"]) {
+  const l = $(id);
+  l.addEventListener("pointerdown", e => startDrag(l, e));
+  l.addEventListener("pointermove", moveDrag);
+  l.addEventListener("pointerup", endDrag);
+  l.addEventListener("pointercancel", endDrag);
+}
+
+/* ---------- Edit queue ---------- */
+const selected = new Set();
+function drawEdit() {
+  const a = state.automix; if (!a) return;
+  const ids = new Set(a.queue.map(t => t.id));
+  for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
+  if (!drag) setHTML($("editList"), a.queue.map((t, i) => {
+    const fixed = i < a.fixed || t.state === "playing";
+    return `<div class="row${fixed ? " fixed" : ""}${selected.has(t.id) ? " sel" : ""}" data-i="${i}" data-id="${t.id}">
+      <span class="check"><svg class="ico"><use href="#i-check"/></svg></span>
+      ${art(t.art)}
+      <div class="txt"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div>
+      ${fixed ? '<span class="grip"><svg class="ico"><use href="#i-lock"/></svg></span>' : '<span class="grip"><svg class="ico"><use href="#i-grip"/></svg></span>'}</div>`;
+  }).join(""));
+  const n = selected.size;
+  $("selCount").textContent = n ? `(${n})` : "";
+  for (const b of ["eNext", "eEnd", "eRemove"]) $(b).disabled = !n;
+  const movable = a.queue.filter((t, i) => !(i < a.fixed || t.state === "playing"));
+  $("eAll").textContent = n && n === movable.length ? "None" : "All";
+}
+$("editList").addEventListener("click", e => {
+  if (e.target.closest(".grip") || dragMoved) return;
+  const row = e.target.closest(".row"); if (!row || row.classList.contains("fixed")) return;
+  const id = +row.dataset.id;
+  selected.has(id) ? selected.delete(id) : selected.add(id);
+  drawEdit();
+});
+$("eAll").onclick = () => {
+  const a = state.automix;
+  const movable = a.queue.filter((t, i) => !(i < a.fixed || t.state === "playing")).map(t => t.id);
+  if (selected.size === movable.length) selected.clear(); else movable.forEach(id => selected.add(id));
+  drawEdit();
+};
+// The picked tracks, in list order.
+function picked() { return state.automix.queue.map(t => t.id).filter(id => selected.has(id)); }
+async function editAction(method, done) {
+  const ids = picked(); if (!ids.length) return;
+  try { await act(method, { ids }); toast(done(ids.length)); selected.clear(); drawEdit(); } catch (e) {}
+}
+$("eNext").onclick = () => editAction("automix.play_next", n => n === 1 ? "Plays next" : `${n} tracks play next`);
+$("eEnd").onclick = () => editAction("automix.to_end", n => n === 1 ? "Moved to the end" : `${n} tracks moved to the end`);
+$("eRemove").onclick = () => editAction("automix.remove", n => n === 1 ? "Removed" : `${n} tracks removed`);
+
+/* ---------- Search ---------- */
+let searchTimer = 0, searchSeq = 0, results = [], lastTotal = 0;
+// The deck LOAD on the Deck page loads onto; null when adding to Automix.
+let loadDeck = null;
+$("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); });
+$("search").addEventListener("keydown", e => { if (e.key === "Enter") { clearTimeout(searchTimer); runSearch(); e.target.blur(); } });
+// Empty text lists the whole collection; scrolling near the end of the
+// results fetches the next page.
+let loadingMore = false;
+async function runSearch() {
+  const text = $("search").value.trim(), seq = ++searchSeq;
+  try {
+    const r = await call("library.search", { text: searchText(), offset: 0 });
+    if (seq !== searchSeq) return;
+    results = r.tracks; lastTotal = r.total; drawResults();
+    $("results").scrollTop = 0;
+  } catch (e) { if (seq === searchSeq) $("found").textContent = e.message; }
+}
+async function moreResults() {
+  if (loadingMore || results.length >= lastTotal) return;
+  loadingMore = true;
+  const seq = searchSeq;
+  try {
+    const r = await call("library.search", { text: searchText(), offset: results.length });
+    if (seq !== searchSeq || r.offset !== results.length) return;
+    const from = results.length;
+    results = results.concat(r.tracks);
+    $("results").insertAdjacentHTML("beforeend", r.tracks.map((t, i) => resultRow(t, from + i)).join(""));
+    drawFound();
+  } catch (e) {} finally { loadingMore = false; }
+}
+$("results").addEventListener("scroll", e => {
+  const l = e.target;
+  if (l.scrollTop + l.clientHeight > l.scrollHeight - 800) moreResults();
+}, { passive: true });
+function resultRow(t, i) {
+  if (loadDeck != null) {
+    // Loading onto a deck: a tap on the row loads it; on a wide screen the
+    // row is a table line, tempo, key and time right by the title.
+    const note = t.loaded ? '<div class="lnote done">Loaded</div>' : t.force ? '<div class="lnote warn">Tap again to load</div>' : '<div class="lnote"></div>';
+    return `<div class="row" data-i="${i}" data-load="1">
+      ${art(t.art)}
+      <div class="txt"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div>
+      ${rowMeta(t)}
+      <div class="c">${t.bpm ? t.bpm.toFixed(1) : ""}</div><div class="c${t.mix ? " mix" : ""}">${esc(t.key)}</div><div class="c dim">${time(t.time)}</div>
+      ${note}
+    </div>`;
+  }
+  return `<div class="row" data-i="${i}">
+      ${art(t.art)}
+      <div class="txt"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div>
+      ${t.queued ? '<button class="add done" disabled>Added</button>' : '<button class="add" data-next="1">Next</button><button class="add plus" aria-label="Add to the end"><svg class="ico"><use href="#i-plus"/></svg></button>'}
+    </div>`;
+}
+// Quick filters over the search, as the app's filter bar: each adds a
+// term to what's typed. Key and tempo follow the track playing now.
+const CHIPS = [
+  { id: "deck", label: () => "Mixes with deck", q: () => "~deck" },
+  { id: "key", label: r => r && r.key ? `Key ${r.key}` : "Key", q: r => r && r.key ? `~key:${r.key}` : null },
+  { id: "bpm", label: r => r && r.bpm ? `${r.bpm.toFixed(1)} BPM` : "Tempo", q: r => r && r.bpm ? `~bpm:${r.bpm.toFixed(1)}` : null },
+  { id: "rated", label: () => "★★★ and up", q: () => "rating:>=3" },
+  { id: "fresh", label: () => "Not played", q: () => "-is:played" },
+];
+const chipsOn = new Set();
+// The deck the filters compare with: one playing to the room, not the one
+// being loaded.
+function reference() {
+  const all = decks.state || [];
+  let i = all.findIndex((d, n) => d && d.play && d.volume > 0 && n !== loadDeck);
+  if (i < 0) i = all.findIndex((d, n) => d && d.play && n !== loadDeck);
+  return i < 0 ? null : all[i];
+}
+function drawChips() {
+  const r = reference();
+  $("chips").innerHTML = CHIPS.map(c => `<button data-c="${c.id}" class="${chipsOn.has(c.id) ? "on" : ""}"${c.q(r) == null ? " disabled" : ""}>${esc(c.label(r))}</button>`).join("");
+}
+$("chips").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  chipsOn.has(b.dataset.c) ? chipsOn.delete(b.dataset.c) : chipsOn.add(b.dataset.c);
+  drawChips(); clearTimeout(searchTimer); runSearch();
+});
+function searchText() {
+  const r = reference();
+  return [$("search").value.trim(), ...CHIPS.filter(c => chipsOn.has(c.id)).map(c => c.q(r)).filter(Boolean)].join(" ").trim();
+}
+function drawResults() {
+  $("results").innerHTML = results.map(resultRow).join("");
+  drawFound();
+}
+function drawFound() {
+  const q = searchText();
+  const n = `${lastTotal} track${lastTotal === 1 ? "" : "s"}`;
+  $("found").textContent = lastTotal === 0 ? (q ? "Nothing found." : "")
+    : q ? n : `Your whole collection, ${n}. Try a title, an artist, bpm:120-124 or key:8A.`;
+  if (loadDeck != null && lastTotal) $("found").textContent = `Tap a track to load it onto deck ${loadDeck + 1}. ` + $("found").textContent;
+}
+$("results").addEventListener("click", async e => {
+  const lr = e.target.closest(".row[data-load]");
+  if (lr) {
+    const t = results[+lr.dataset.i]; if (!t || t.loaded) return;
+    // A deck playing to the room asks for a second tap first.
+    try {
+      await call("deck.load", { deck: loadDeck, id: t.id, force: !!t.force });
+      toast(`${t.title} on deck ${loadDeck + 1}`);
+      $("searchDone").click();
+    } catch (err) {
+      if (/playing/.test(err.message)) { t.force = true; lr.outerHTML = resultRow(t, +lr.dataset.i); toast(`Deck ${loadDeck + 1} is playing. Tap again to load anyway.`); }
+      else toast(err.message);
+    }
+    return;
+  }
+  const b = e.target.closest("button.add"); if (!b || b.disabled) return;
+  const t = results[+b.closest(".row").dataset.i]; if (!t) return;
+  const next = !!b.dataset.next;
+  try {
+    await act("automix.add", { id: t.id, next });
+    t.queued = true;
+    const row = b.closest(".row"); row.outerHTML = resultRow(t, +row.dataset.i);
+    toast(next ? `${t.title} plays next` : `${t.title} added`);
+  } catch (err) {}
+});
+
+/* ---------- Sheets ---------- */
+let sheet = null;
+function openSheet(kind, arg) {
+  sheet = { kind, arg };
+  drawSheet();
+  const s = $("scrim");
+  s.classList.remove("hidden");
+  requestAnimationFrame(() => s.classList.add("open"));
+}
+function closeSheet() {
+  const s = $("scrim");
+  s.classList.remove("open");
+  sheet = null;
+  setTimeout(() => { if (!sheet) s.classList.add("hidden"); }, 200);
+}
+$("scrim").addEventListener("click", e => { if (e.target === $("scrim")) closeSheet(); });
+// Live sheets (levels, mix, timer) follow changes; others stay as opened.
+function refreshSheet() {
+  if (sheet && ["levels", "mix", "timer", "track"].includes(sheet.kind) && !levelDrag) drawSheet();
+}
+let levelDrag = false;
+function drawSheet() {
+  const a = state.automix || {}, m = state.mixer || {};
+  const el = $("sheet");
+  let h = "";
+  if (sheet.kind === "order") {
+    h = `<h3>Put the queue in order</h3><div class="sub">The track playing and one mixing soon stay where they are.</div>`
+      + a.orders.map((o, i) => `<button class="opt" data-order="${i}">${esc(o)}</button>`).join("")
+      + (a.can_undo ? `<button class="wide" data-undo="1">Undo: ${esc(a.note)}</button>` : "");
+  } else if (sheet.kind === "mix") {
+    h = `<h3>Mix</h3><div class="group">Length</div><div class="chips">`
+      + a.lengths.map((l, i) => `<button class="chip${i === a.length ? " on" : ""}" data-length="${i}">${esc(l)}</button>`).join("")
+      + `</div><div class="group">Style</div><div class="chips">`
+      + a.styles.map((l, i) => `<button class="chip${i === a.style ? " on" : ""}" data-style="${i}">${esc(l)}</button>`).join("")
+      + `</div><button class="wide" data-skip="1">Skip the next track</button>`;
+  } else if (sheet.kind === "levels") {
+    h = `<h3>Levels</h3>
+      <div class="level"><label>Master</label><input type="range" min="0" max="1000" value="${Math.round((m.master || 0) * 1000)}" data-level="master"><output>${Math.round((m.master || 0) * 100)}%</output></div>
+      ${m.booth_on ? `<div class="level"><label>Booth</label><input type="range" min="0" max="1000" value="${Math.round((m.booth || 0) * 1000)}" data-level="booth"><output>${Math.round((m.booth || 0) * 100)}%</output></div>` : ""}
+      <button class="wide ${m.fading || m.faded ? "lilac" : "red"}" data-fade="1">${m.fading ? "Fading out… tap to bring it back" : m.faded ? "Bring the sound back" : "Fade out"}</button>`;
+  } else if (sheet.kind === "timer") {
+    const left = m.timer_left;
+    h = `<h3>Sleep timer</h3><div class="sub">${m.sleeping ? "Fading out now…" : left != null ? `Fades out and stops in ${time(left)}` : "Fades the music out and stops Automix."}</div>`
+      + [15, 30, 45, 60, 90].map(n => `<button class="opt" data-timer="${n}">${n} minutes</button>`).join("")
+      + (left != null || m.sleeping ? `<button class="opt danger" data-timer="0">Turn the timer off</button>` : "");
+  } else if (sheet.kind === "more") {
+    h = `<h3>openDJ Remote</h3>
+      <button class="opt" data-go="queue">Queue</button>
+      <button class="opt" data-go="search">Add tracks</button>
+      <button class="opt" data-go="timer">Sleep timer</button>
+      ${a.on ? `<button class="opt danger" data-go="stop">Stop Automix</button>` : ""}`;
+  } else if (sheet.kind === "track") {
+    const i = a.queue.findIndex(q => q.id === sheet.arg), t = a.queue[i];
+    if (!t) { closeSheet(); return; }
+    const fixed = i < a.fixed || t.state === "playing";
+    h = `<h3 style="margin-bottom:2px">${esc(t.title)}</h3><div class="sub">${esc(t.artist)}</div>`
+      + (fixed ? `<div class="sub">${t.state === "playing" ? "Playing now." : "Mixing in soon, so it stays put."}</div>`
+        : (i > a.fixed ? `<button class="opt" data-t="next">Play next</button>` : "")
+          + (i < a.queue.length - 1 ? `<button class="opt" data-t="end">Move to the end</button>` : "")
+          + `<button class="opt danger" data-t="remove">Remove from the queue</button>`);
+  }
+  setHTML(el, `<div class="grab" style="margin-bottom:4px"></div>` + h);
+}
+$("sheet").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b || !sheet) return;
+  const d = b.dataset, a = state.automix;
+  try {
+    if (d.order != null) { await act("automix.order", { index: +d.order }); toast(`Put in order: ${a.orders[+d.order]}`); closeSheet(); }
+    else if (d.undo) { await act("automix.undo"); toast("Order undone"); closeSheet(); }
+    else if (d.length != null) await act("automix.length", { index: +d.length });
+    else if (d.style != null) await act("automix.style", { index: +d.style });
+    else if (d.skip) { await act("automix.skip"); toast("Skipped"); closeSheet(); }
+    else if (d.fade) { const m = state.mixer || {}; await act(m.fading || m.faded ? "mixer.fade_in" : "mixer.fade_out", { seconds: 8 }); }
+    else if (d.timer != null) { const n = +d.timer; await act("timer.set", { minutes: n || null }); toast(n ? `Stops in ${n} minutes` : "Timer off"); closeSheet(); }
+    else if (d.go) {
+      closeSheet();
+      if (d.go === "queue") openPanel("queueView");
+      if (d.go === "search") $("addBtn").click();
+      if (d.go === "timer") setTimeout(() => openSheet("timer"), 220);
+      if (d.go === "stop") act("automix.set", { on: false });
+    } else if (d.t) {
+      const t = { id: sheet.arg }; closeSheet();
+      if (d.t === "next") { await act("automix.play_next", { id: t.id }); toast("Plays next"); }
+      if (d.t === "end") { await act("automix.to_end", { id: t.id }); toast("Moved to the end"); }
+      if (d.t === "remove") { await act("automix.remove", { id: t.id }); toast("Removed"); }
+    }
+  } catch (err) {}
+});
+// Level sliders send at most about 15 changes a second.
+let levelLast = 0, levelTimer = 0;
+document.addEventListener("input", e => {
+  const r = e.target; if (!r.dataset || !r.dataset.level) return;
+  levelDrag = true;
+  r.nextElementSibling.textContent = Math.round(r.value / 10) + "%";
+  if (r.id === "nowVolume") r.style.setProperty("--fill", r.value / 10 + "%");
+  const send = () => { levelLast = Date.now(); act("mixer.set", { level: r.dataset.level, value: r.value / 1000 }).catch(() => {}); };
+  clearTimeout(levelTimer);
+  const wait = 66 - (Date.now() - levelLast);
+  wait <= 0 ? send() : (levelTimer = setTimeout(send, wait));
+});
+document.addEventListener("change", e => { if (e.target.dataset && e.target.dataset.level) setTimeout(() => { levelDrag = false; drawVolume(); }, 300); });
+// The master volume on the now-playing screen, one drag away.
+function drawVolume() {
+  if (levelDrag) return;
+  const m = state.mixer || {}, r = $("nowVolume"), v = Math.round((m.master || 0) * 1000);
+  r.value = v; r.style.setProperty("--fill", v / 10 + "%");
+  $("nowVolumeOut").textContent = Math.round(v / 10) + "%";
+}
+
+$("dMix").onclick = () => openSheet("mix");
+$("dOrder").onclick = () => openSheet("order");
+$("dLevels").onclick = () => openSheet("levels");
+$("dTimer").onclick = () => openSheet("timer");
+function drawTimer() {
+  const m = state.mixer || {};
+  const on = m.timer_left != null || m.sleeping;
+  $("dTimer").classList.toggle("lit", !!on);
+  $("timerBtn").classList.toggle("lit", !!on);
+  $("timerLabel").textContent = m.sleeping ? "Fading" : m.timer_left != null ? time(m.timer_left) : "Timer";
+}
+
+/* ---------- Staying connected ---------- */
+let wakeLock = null;
+async function keepAwake() {
+  try { if (navigator.wakeLock && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.onrelease = () => wakeLock = null; } } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  keepAwake();
+  if (!ws || ws.readyState > 1) { clearTimeout(retryTimer); retry = 0; connect(); }
+});
+setInterval(() => { if (authed) call("ping").catch(() => {}); }, 20000);
+
+/* ---------- Tabs ---------- */
+const TAB_KEY = "opendj-remote-tab", DECK_KEY = "opendj-remote-deck";
+function stored(key, fallback) { try { return localStorage.getItem(key) ?? fallback; } catch (e) { return fallback; } }
+function store(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+let tab = stored(TAB_KEY, null);
+// Wide screens (an iPad, a phone on its side) get the tabs in a top bar.
+function layout() {
+  const wide = innerWidth >= 700 || (innerWidth > innerHeight && innerHeight < 500);
+  document.body.classList.toggle("wide", wide);
+  document.body.classList.toggle("port", wide && innerHeight > innerWidth);
+  document.body.classList.toggle("short", wide && innerHeight < 500);
+  if (!tab) tab = innerWidth >= 700 ? "deck" : "automix";
+  sizeCanvases();
+}
+const PAGES = { automix: ["Automix", "i-queue"], deck: ["Deck", "i-disc"] };
+function showTab(name) {
+  if (!PAGES[name]) name = "deck";
+  tab = name; store(TAB_KEY, name);
+  document.body.classList.add("tabbed");
+  document.body.classList.toggle("deckpage", name === "deck");
+  $("tabs").classList.remove("hidden");
+  $("topbar").classList.remove("hidden");
+  $("pageMenu").classList.add("hidden");
+  for (const b of [...$("tabs").children, ...$("pageMenu").children]) b.classList.toggle("on", b.dataset.tab === name);
+  $("pageName").textContent = PAGES[name][0];
+  $("pageIco").firstElementChild.setAttribute("href", "#" + PAGES[name][1]);
+  $("nowView").classList.toggle("hidden", name !== "automix");
+  $("deckView").classList.toggle("hidden", name !== "deck");
+  if (name === "deck") { sizeCanvases(); drawDeck(); }
+}
+$("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
+// The page picker in the top bar, as the app's layout picker.
+$("pageBtn").onclick = e => { e.stopPropagation(); $("pageMenu").classList.toggle("hidden"); };
+$("pageMenu").addEventListener("click", e => { const b = e.target.closest("button"); if (b && !b.disabled) showTab(b.dataset.tab); });
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#pageMenu,#pageBtn")) $("pageMenu").classList.add("hidden"); });
+function tickClock() { const d = new Date(); $("clock").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+tickClock(); setInterval(tickClock, 10000);
+addEventListener("resize", layout);
+
+/* ---------- Deck page ---------- */
+// Which deck the page drives: deck 3 at first, an extra deck beside a
+// two-deck controller.
+let dk = Math.min(3, Math.max(0, +stored(DECK_KEY, 2) || 0));
+const decks = { state: null, pos: [], tracks: [null, null, null, null], waves: [null, null, null, null] };
+const PAD_COLORS = ["#ff5c6c", "#ffb347", "#ffe066", "#59d98e", "#5ed1ff", "#6c8cff", "#c38bff", "#ff7ad9"];
+const LOOP_SIZES = [0.25, 0.5, 1, 2, 4, 8, 16, 32];
+// Beat jump pads as the app lays them out: back and on in pairs, 4 to 32
+// beats, at full size, halved or quartered.
+const JUMPS = [4, 8, 16, 32];
+// Key shift pads, as the app's (and the DDJ-FLX4's).
+const KEY_SHIFTS = [0, 1, 2, 3, -3, -2, -1, 0];
+// The app's key colours by Camelot number, 1 to 12.
+const KEY_COLORS = ["#4fe3c6", "#5fe68e", "#93e85f", "#cde65c", "#f1d35e", "#f4a960", "#f2806c", "#ef6f9a", "#dc72d4", "#ad80f4", "#7f95f6", "#5cc3f0"];
+let padMode = "cue", jumpScale = 1;
+
+function beatsName(n) { return n >= 1 ? String(n) : "1/" + Math.round(1 / n); }
+function setDeck(i) { dk = i; store(DECK_KEY, i); view.pos = null; tiles.clear(); drawDeck(); drawOverview(); drawPhr(); }
+for (const sel of document.querySelectorAll(".decksel")) sel.addEventListener("click", e => { const b = e.target.closest("button"); if (b) setDeck([...b.parentNode.children].indexOf(b)); });
+
+// The app's clock against this page's: the smallest gap seen between a
+// position's stamp and its arrival, so Wi-Fi delays don't shake the waveform.
+const clk = { off: null };
+function deckEvent(name, data) {
+  if (name === "decks") { decks.state = data; drawDeck(); return true; }
+  if (name === "deck_pos") {
+    const now = performance.now(), off = now - data.at;
+    // Let the estimate creep up slowly in case the network got slower.
+    clk.off = clk.off == null ? off : Math.min(off, clk.off + 0.5);
+    const at = data.at + clk.off;
+    decks.pos = data.decks.map(p => p && { t: p[0], speed: p[1], playing: p[2], vu: p[3], at });
+    return true;
+  }
+  if (name === "wave_look") { setLook(data); return true; }
+  const m = name.match(/^track([1-4])$/);
+  if (m) {
+    const d = +m[1] - 1;
+    decks.tracks[d] = data;
+    if (!data || !data.wave) decks.waves[d] = null;
+    else if (!decks.waves[d] || decks.waves[d].id !== data.wave) fetchWave(d, data.wave);
+    if (d === dk) { view.pos = null; drawDeck(); drawPhr(); }
+    return true;
+  }
+  return false;
+}
+
+// The waveform comes once per track, as the app analysed it: per slice
+// (1000 a second) the low, mid, high and overall peaks, then their RMS.
+async function fetchWave(d, id) {
+  decks.waves[d] = { id, bins: null };
+  try {
+    const r = await fetch(`/wave/${id}?k=${artKey}`);
+    if (!r.ok) throw new Error(r.status);
+    const buf = await r.arrayBuffer(), v = new DataView(buf);
+    if (decks.waves[d].id !== id) return;
+    const rate = v.getFloat32(4, true), n = v.getUint32(8, true);
+    decks.waves[d] = { id, rate, n, bins: new Uint8Array(buf, 16, n * 8) };
+    if (d === dk) drawOverview();
+  } catch (e) { if (decks.waves[d] && decks.waves[d].id === id) decks.waves[d] = null; }
+}
+
+// Sends a control change; continuous ones at most every 50 ms each.
+const sendTimers = {}, sendLast = {};
+function setCtl(key, value, now) {
+  const go = () => { sendLast[key] = Date.now(); call("deck.set", { deck: dk, key, value }).catch(e => toast(e.message)); };
+  clearTimeout(sendTimers[key]);
+  const wait = 50 - (Date.now() - (sendLast[key] || 0));
+  now || wait <= 0 ? go() : (sendTimers[key] = setTimeout(go, wait));
+}
+const ds = () => decks.state && decks.state[dk];
+const TOGGLES = { sync_enabled: "sync", keylock: "keylock", quantize: "quantize", slip_enabled: "slip", pfl: "pfl", play: "play" };
+
+// Buttons: data-t toggles, data-h is held (on while pressed).
+const dv = $("deckView");
+dv.addEventListener("pointerdown", e => {
+  const b = e.target.closest("[data-h],[data-t],.pad"); if (!b || !dv.contains(b)) return;
+  e.preventDefault();
+  if (b.classList.contains("pad")) { padDown(b, e); return; }
+  b.classList.add("down");
+  if (b.dataset.t) { const s = ds(); if (s) setCtl(b.dataset.t, s[TOGGLES[b.dataset.t]] ? 0 : 1, true); return; }
+  try { b.setPointerCapture(e.pointerId); } catch (_) {}
+  b._key = b.dataset.h;
+  setCtl(b._key, 1, true);
+  b._held = true;
+});
+function release(e) {
+  for (const b of dv.querySelectorAll(".down")) {
+    b.classList.remove("down");
+    if (b._held) { b._held = false; setCtl(b._key, 0, true); }
+    if (b._pad) padUp(b);
+  }
+}
+dv.addEventListener("pointerup", release);
+dv.addEventListener("pointercancel", release);
+$("dkModes").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; padMode = b.dataset.m; for (const x of b.parentNode.children) x.classList.toggle("on", x === b); drawPads(); });
+// The side column: hot cue banks A (1-8) and B (9-16), as the app's; on
+// Beat jump, the pads' size.
+$("dkBanks").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (padMode === "cue") setCtl("hotcue_page", +b.dataset.bank, true);
+  else if (padMode === "jump" && b.dataset.bank === "0") { jumpScale = jumpScale <= 0.25 ? 1 : jumpScale / 2; drawPads(); }
+});
+$("dkStems").addEventListener("click", e => { const b = e.target.closest("button"); if (b) act("deck.stems", { deck: dk, mode: b.dataset.stem }).catch(() => {}); });
+for (const b of document.querySelectorAll(".loadbtn")) b.onclick = () => { loadDeck = dk; $("searchView").classList.add("load"); drawChips(); openPanel("searchView"); runSearch(); };
+
+// The tempo menu (the ▾ beside the tempo): reset the tempo, key lock, and
+// the key's own resets.
+function openTempoMenu(btn) {
+  const m = $("dkTempoMenu"), r = btn.getBoundingClientRect();
+  m.classList.remove("hidden");
+  const h = m.offsetHeight;
+  m.style.left = Math.min(innerWidth - m.offsetWidth - 8, r.left) + "px";
+  m.style.top = (r.bottom + 4 + h > innerHeight ? r.top - 4 - h : r.bottom + 4) + "px";
+  drawDeck();
+}
+for (const id of ["dkTempoBtn", "dkTempoBtn2"]) $(id).addEventListener("click", e => { e.stopPropagation(); $("dkTempoMenu").classList.contains("hidden") ? openTempoMenu($(id)) : $("dkTempoMenu").classList.add("hidden"); });
+$("dkTempoMenu").addEventListener("click", e => {
+  const b = e.target.closest("button"), s = ds(); if (!b || !s) return;
+  const what = b.dataset.tm;
+  if (what === "reset") setCtl("rate", 0, true);
+  else if (what === "keylock") { setCtl("keylock", s.keylock ? 0 : 1, true); return; }
+  else { setCtl(what, 1, true); setTimeout(() => setCtl(what, 0, true), 60); }
+  $("dkTempoMenu").classList.add("hidden");
+});
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#dkTempoMenu,#dkTempoBtn,#dkTempoBtn2")) $("dkTempoMenu").classList.add("hidden"); });
+
+// Pads: hot cues (hold a set one to clear it), loops, beat jumps and key
+// shifts.
+let padTimer = 0;
+const cueNumber = i => (ds() ? ds().page : 0) * 8 + i;
+function padDown(b, e) {
+  b.classList.add("down"); b._pad = true;
+  try { b.setPointerCapture(e.pointerId); } catch (_) {}
+  const i = +b.dataset.i, s = ds(); if (!s) return;
+  if (padMode === "cue") {
+    const n = cueNumber(i);
+    b._n = n;
+    setCtl(`hotcue_${n + 1}_activate`, 1, true);
+    if (s.hotcues[n]) padTimer = setTimeout(() => { setCtl(`hotcue_${n + 1}_clear`, 1, true); setTimeout(() => setCtl(`hotcue_${n + 1}_clear`, 0, true), 60); toast(`Hot cue ${n + 1} cleared`); }, 900);
+  } else if (padMode === "loop") {
+    const size = LOOP_SIZES[i];
+    if (s.loop.on && s.loop.size === size) setCtl("reloop_toggle", 1, true);
+    else { setCtl("beatloop_size", size, true); setCtl("beatloop_activate", 1, true); }
+  } else if (padMode === "jump") {
+    setCtl("beatjump_size", jumpSize(i), true);
+    setCtl(i % 2 ? "beatjump_forward" : "beatjump_backward", 1, true);
+  } else {
+    setCtl("pitch_adjust", KEY_SHIFTS[i], true);
+  }
+}
+function padUp(b) {
+  b._pad = false; clearTimeout(padTimer);
+  if (padMode === "cue") setCtl(`hotcue_${(b._n ?? +b.dataset.i) + 1}_activate`, 0, true);
+  else if (padMode === "loop") { setCtl("beatloop_activate", 0, true); setCtl("reloop_toggle", 0, true); }
+  else if (padMode === "jump") { setCtl("beatjump_backward", 0, true); setCtl("beatjump_forward", 0, true); }
+}
+const jumpSize = i => JUMPS[Math.floor(i / 4) * 2 + Math.floor((i % 4) / 2)] * jumpScale;
+// A pad: its name in the middle and a colour line under it, grey until set.
+const pad = (i, name, color, set, lit) => `<button class="pad${set ? " set" : ""}${lit ? " lit" : ""}" data-i="${i}"${color ? ` style="--c:${color}"` : ""}><b>${esc(name)}</b><i></i></button>`;
+function drawPads() {
+  const s = ds(), t = decks.tracks[dk], page = s ? s.page : 0;
+  let h = "";
+  for (let i = 0; i < 8; i++) {
+    if (padMode === "cue") {
+      const n = page * 8 + i, c = s && s.hotcues[n], info = t && t.cues.find(x => x.n === n);
+      h += c ? pad(i, (info && info.name) || (c.loop ? "Loop" : String(n + 1)), (info && info.color) || PAD_COLORS[n % 8], true, c.held) : pad(i, "", null, false, false);
+    } else if (padMode === "loop") {
+      const size = LOOP_SIZES[i];
+      h += pad(i, beatsName(size), "var(--lilac)", true, !!(s && s.loop.on && s.loop.size === size));
+    } else if (padMode === "jump") {
+      const size = jumpSize(i);
+      h += pad(i, i % 2 ? `${beatsName(size)} ▶` : `◀ ${beatsName(size)}`, "#6c8cff", true, false);
+    } else {
+      const v = KEY_SHIFTS[i];
+      h += pad(i, v === 0 ? "±0" : v > 0 ? "+" + v : "−" + -v, "#ff9f0a", true, !!(s && s.shift === v));
+    }
+  }
+  setHTML($("dkPads"), h);
+  const side = $("dkBanks"), [a, b] = side.children;
+  side.classList.toggle("off", padMode === "loop" || padMode === "key");
+  if (padMode === "jump") { a.textContent = jumpScale === 1 ? "×1" : jumpScale === 0.5 ? "×½" : "×¼"; b.textContent = ""; a.classList.toggle("on", jumpScale < 1); b.classList.remove("on"); }
+  else { const cue = padMode === "cue"; a.textContent = "A"; b.textContent = "B"; a.classList.toggle("on", cue && page === 0); b.classList.toggle("on", cue && page === 1); }
+}
+
+// Knobs (drag up or down; double tap for the middle) and faders.
+const KNOB = { pregain: [0, 1, 4], eq_low: [0, 1, 4], eq_mid: [0, 1, 4], eq_high: [0, 1, 4], filter: [0, 0.5, 1] };
+// A knob's place (0 to 1) for a value, with the default in the middle.
+function knobPos(key, v) { const [lo, mid, hi] = KNOB[key]; return v <= mid ? 0.5 * (v - lo) / (mid - lo) : 0.5 + 0.5 * (v - mid) / (hi - mid); }
+function knobVal(key, p) { const [lo, mid, hi] = KNOB[key]; return p <= 0.5 ? lo + (mid - lo) * p * 2 : mid + (hi - mid) * (p - 0.5) * 2; }
+const dragging = {};
+let knobDrag = null, lastTap = { key: null, at: 0 };
+dv.addEventListener("pointerdown", e => {
+  const k = e.target.closest("[data-knob]");
+  if (k) {
+    const key = k.dataset.knob, s = ds(); if (!s) return;
+    if (lastTap.key === key && Date.now() - lastTap.at < 300) { setCtl(key, KNOB[key][1], true); dragging[key] = false; return; }
+    lastTap = { key, at: Date.now() };
+    knobDrag = { key, y: e.clientY, p: knobPos(key, knobValue(s, key)) };
+    dragging[key] = true;
+    k.setPointerCapture(e.pointerId);
+    return;
+  }
+  const f = e.target.closest("[data-fader]");
+  if (f) { f.setPointerCapture(e.pointerId); f.classList.add("drag"); dragging[f.dataset.fader] = f; faderMove(f, e); }
+});
+dv.addEventListener("pointermove", e => {
+  if (knobDrag) {
+    const p = Math.max(0, Math.min(1, knobDrag.p + (knobDrag.y - e.clientY) / 160));
+    const v = knobVal(knobDrag.key, p);
+    local[knobDrag.key] = v; setCtl(knobDrag.key, v); drawChan();
+    return;
+  }
+  for (const key of ["volume", "rate"]) if (dragging[key] instanceof Element) faderMove(dragging[key], e);
+});
+const local = {};
+function endDrags() {
+  if (knobDrag) { dragging[knobDrag.key] = false; knobDrag = null; }
+  for (const key of ["volume", "rate"]) { if (dragging[key] instanceof Element) dragging[key].classList.remove("drag"); dragging[key] = false; }
+  setTimeout(() => { for (const k in local) if (!dragging[k]) delete local[k]; }, 400);
+}
+dv.addEventListener("pointerup", endDrags);
+dv.addEventListener("pointercancel", endDrags);
+function knobValue(s, key) {
+  if (key in local) return local[key];
+  return key === "eq_low" ? s.eq[0] : key === "eq_mid" ? s.eq[1] : key === "eq_high" ? s.eq[2] : s[key];
+}
+// Faders: volume up is louder; the pitch fader is down for faster, as on
+// players, and sideways on a phone (right for faster).
+function faderMove(f, e) {
+  const r = f.getBoundingClientRect(), key = f.dataset.fader;
+  const across = r.width > r.height * 1.5;
+  let p = across ? (e.clientX - r.left - 13) / (r.width - 26) : (e.clientY - r.top - 13) / (r.height - 26);
+  p = Math.max(0, Math.min(1, p));
+  const v = key === "volume" ? (across ? p : 1 - p) : p * 2 - 1;
+  local[key] = v; setCtl(key, Math.round(v * 10000) / 10000); drawChan();
+}
+
+function drawChan() {
+  const s = ds(); if (!s) return;
+  for (const k of dv.querySelectorAll("[data-knob]")) {
+    const key = k.dataset.knob, p = knobPos(key, knobValue(s, key)), deg = p * 270;
+    const fill = p >= 0.5 ? `var(--line) 0 135deg, var(--lilac) 135deg ${deg}deg, var(--line) ${deg}deg 270deg, transparent 270deg`
+      : `var(--line) 0 ${deg}deg, var(--lilac) ${deg}deg 135deg, var(--line) 135deg 270deg, transparent 270deg`;
+    const knob = k.querySelector(".knob");
+    knob.style.background = `conic-gradient(from 225deg, ${fill})`;
+    knob.firstChild.style.transform = `rotate(${deg - 135}deg)`;
+  }
+  for (const f of dv.querySelectorAll("[data-fader]")) {
+    const key = f.dataset.fader, v = key in local ? local[key] : s[key];
+    const cap = f.querySelector(".cap"), across = f.offsetWidth > f.offsetHeight * 1.5;
+    const p = key === "volume" ? (across ? v : 1 - v) : (v + 1) / 2;
+    if (across) { cap.style.left = `calc(13px + ${p} * (100% - 26px))`; cap.style.top = ""; }
+    else { cap.style.top = `calc(13px + ${p} * (100% - 26px))`; cap.style.left = ""; }
+    // The volume fader's track is lit up to the cap.
+    const fill = f.querySelector(".fill");
+    if (fill) {
+      if (across) { fill.style.width = `calc(${v} * (100% - 20px))`; fill.style.height = ""; fill.style.right = ""; }
+      else { fill.style.height = `calc(${v} * (100% - 20px))`; fill.style.width = ""; }
+    }
+  }
+  const rate = "rate" in local ? local.rate : s.rate;
+  const pct = rate * s.range * 100;
+  const txt = (pct > 0.005 ? "+" : pct < -0.005 ? "−" : "") + Math.abs(pct).toFixed(1) + "%";
+  $("dkPitch").textContent = txt; $("dkPitch2").textContent = txt;
+}
+
+// The cover, or the track's initials on a tint as the app shows them.
+let shownArt = undefined;
+function drawArt(t) {
+  const id = t ? t.art || "" : null;
+  if (id === shownArt) return;
+  shownArt = id;
+  const el = $("dkArt");
+  if (!t) { el.innerHTML = ""; return; }
+  const initials = (t.title || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
+  el.textContent = initials;
+  const src = artUrl(t.art, 192);
+  if (src) { const img = new Image(); img.alt = ""; img.onload = () => { if (shownArt === id) { el.textContent = ""; el.appendChild(img); } }; img.src = src; }
+}
+
+function drawDeck() {
+  if (tab !== "deck" || !authed) return;
+  const s = ds(), t = decks.tracks[dk], all = decks.state || [];
+  for (const sel of document.querySelectorAll(".decksel"))
+    [...sel.children].forEach((b, i) => { b.classList.toggle("on", i === dk); b.classList.toggle("playing", !!(all[i] && all[i].play)); });
+  $("dkTitle").textContent = t ? t.title || "Untitled" : "No track";
+  $("dkArtist").textContent = t ? t.artist : `Deck ${dk + 1} is empty`;
+  drawArt(t);
+  // The key it plays in now (shifted or sped up), green when it mixes with
+  // the deck playing to the room, and the shift beside it.
+  const key = (s && t && s.key) || (t && t.key) || "–";
+  $("dkKey").textContent = key;
+  const r = reference(), other = r && r !== s ? r.key : null;
+  $("dkKeyBox").classList.toggle("mix", !!(other && t && keysMix(key, other)));
+  const shift = s && t ? s.shift : 0, tag = $("dkShift");
+  tag.textContent = shift ? (shift > 0 ? "+" : "−") + Math.abs(shift) : "";
+  tag.classList.toggle("dn", shift < 0);
+  $("dkBpm").textContent = s && t ? s.bpm.toFixed(1) : "–";
+  $("dkEmpty").classList.toggle("hidden", !!t);
+  if (!s) return;
+  for (const b of dv.querySelectorAll("[data-t]")) b.classList.toggle("on", !!s[TOGGLES[b.dataset.t]]);
+  for (const b of dv.querySelectorAll('[data-h="reverse"]')) b.classList.toggle("on", s.reverse);
+  $("dkMatch").classList.toggle("on", !!s.key_matched);
+  for (const b of $("dkTempoMenu").querySelectorAll(".sw")) b.classList.toggle("on", !!s[b.dataset.tm]);
+  // The loop: its length lilac while it plays, and its middle ends it.
+  const lp = $("dkLoop"), mid = lp.querySelector(".mid");
+  lp.classList.toggle("on", s.loop.on); $("dkOut").classList.toggle("on", s.loop.on);
+  mid.textContent = beatsName(s.loop.size);
+  if (!mid._held) mid.dataset.h = s.loop.on ? "reloop_toggle" : "beatloop_activate";
+  // Acapella and Instrumental, only for a track split into stems.
+  const st = $("dkStems");
+  st.classList.toggle("off", !(t && s.stems >= 4));
+  st.querySelector('[data-stem="acapella"]').classList.toggle("on", !!s.acapella);
+  st.querySelector('[data-stem="instrumental"]').classList.toggle("on", !!s.instrumental);
+  drawPads(); drawChan();
+}
+// Whether two Camelot keys mix: the same, a step round the wheel, or the
+// same number's other letter. Other key names aren't compared.
+function keysMix(a, b) {
+  const p = k => { const m = /^(\d{1,2})([AB])$/i.exec(k || ""); return m && [+m[1], m[2].toUpperCase()]; };
+  const x = p(a), y = p(b); if (!x || !y) return false;
+  if (x[1] === y[1]) { const d = Math.abs(x[0] - y[0]); return d === 0 || d === 1 || d === 11; }
+  return x[0] === y[0];
+}
+
+/* The phrase bar under the overview and the phrase counter in the header,
+   as the app's 2-Deck: each phrase a block in its colour, the one playing
+   filled, those played faded. */
+let phrNow = -2;
+function drawPhr() {
+  const t = decks.tracks[dk], ph = (t && t.phrases) || [], el = $("dkPhr");
+  phrNow = -2;
+  if (!t || !(t.duration > 0) || !ph.length) { el.innerHTML = ""; return; }
+  el.innerHTML = ph.map(([a, b, name, color]) => {
+    const l = Math.max(0, a) / t.duration * 100, w = Math.max(0, Math.min(t.duration, b) - Math.max(0, a)) / t.duration * 100;
+    return `<i style="left:${l}%;width:${w}%;--c:${color}">${w > 4 ? esc(name) : ""}</i>`;
+  }).join("");
+}
+function markPhr(pos) {
+  const t = decks.tracks[dk], ph = (t && t.phrases) || [];
+  let now = -1;
+  for (let i = 0; i < ph.length; i++) if (ph[i][0] <= pos) now = i;
+  if (now === phrNow) return;
+  phrNow = now;
+  [...$("dkPhr").children].forEach((b, i) => { b.classList.toggle("now", i === now); b.classList.toggle("past", i < now); });
+}
+// The beat index (with its fraction) at a time, from the beat list.
+function beatAt(beats, sec) {
+  let lo = 0, hi = beats.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; beats[m] <= sec ? lo = m + 1 : hi = m; }
+  const i = lo - 1;
+  if (i < 0) return (sec - beats[0]) / Math.max(1e-3, (beats[1] || beats[0] + 0.5) - beats[0]);
+  const next = beats[i + 1] ?? beats[i] + (beats[i] - (beats[i - 1] ?? beats[i] - 0.5));
+  return i + (sec - beats[i]) / Math.max(1e-3, next - beats[i]);
+}
+function drawCount(t, pos) {
+  const beats = t && t.beats || [];
+  const sq = $("dkSq").children;
+  if (beats.length < 2) { $("dkBeat").textContent = "–"; $("dkNext").textContent = ""; for (const q of sq) q.className = ""; return; }
+  const b = beatAt(beats, pos) + 1e-6, n = Math.floor(b) - t.downbeat;
+  const beat = ((n % 4) + 4) % 4, bar = Math.floor((b - t.downbeat) / 4);
+  $("dkBeat").textContent = beat + 1;
+  // Bars to the next phrase and its kind, in the colour the app names it in.
+  const ph = t.phrases || [], barOf = s => Math.round((beatAt(beats, s) - t.downbeat) / 4);
+  let next = null, kindNow = null;
+  for (const p of ph) { if (barOf(p[0]) > bar) { next = p; break; } kindNow = p; }
+  const nx = $("dkNext");
+  if (next) { nx.textContent = `↓ ${barOf(next[0]) - bar} ${next[2]}`; nx.style.color = next[4]; } else { nx.textContent = ""; }
+  const c = kindNow ? kindNow[4] : "#e8e8ee";
+  for (let i = 0; i < 4; i++) { sq[i].className = i === beat ? (i === 0 ? "on one" : "on") : ""; sq[i].style.setProperty("--c", c); }
+}
+
+/* The waveforms, drawn every frame from where the deck was last heard of
+   and how fast it moves, in the colours the app draws them with. The big
+   one is drawn once into tiles a few hundred pixels wide and each frame
+   only places them, so it stays smooth on an older iPad. */
+const view = { pos: null, last: 0 };
+const WINDOW = 8; // seconds across the big waveform on a wide screen
+// Quality, as Settings › Appearance › Waveform › Quality in the app: High
+// draws everything at the screen's own resolution; Low draws at standard
+// resolution, without the white attacks, at most 60 frames a second; Auto
+// starts High and turns Low when more than 1 frame in 20 is slow.
+const quality = { pick: "auto", low: false, slow: 0, frames: 0, since: 0 };
+const pixelRatio = () => quality.low ? 1 : Math.min(2, devicePixelRatio || 1);
+function sizeCanvases() {
+  const dpr = pixelRatio();
+  for (const c of [$("dkOv"), $("dkWave")]) {
+    const r = c.getBoundingClientRect();
+    if (r.width && (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr))) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+  }
+  ovCache = null; tiles.clear();
+}
+function setQuality(low) {
+  if (quality.low === low) return;
+  quality.low = low; sizeCanvases();
+}
+// Auto: once a second, how many frames took longer than one at 60 Hz.
+function timeFrame(at, dt) {
+  if (quality.pick !== "auto" || quality.low) return;
+  if (dt > 1000 / 60 * 1.5 && dt < 250) quality.slow++;
+  quality.frames++;
+  if (at - quality.since < 1000) return;
+  if (quality.frames >= 20 && quality.slow / quality.frames > 0.05) setQuality(true);
+  quality.since = at; quality.slow = 0; quality.frames = 0;
+}
+// The play position now: the page's own clock moves it on at the deck's
+// speed, and each update from the app steers it gently back on time.
+function nowPos(at) {
+  const p = decks.pos[dk];
+  if (!p) return null;
+  const target = p.t + (p.playing ? p.speed * (at - p.at) / 1000 : 0);
+  if (view.pos == null || !p.playing || Math.abs(target - view.pos) > 0.12) view.pos = target;
+  else view.pos += p.speed * (at - view.last) / 1000 + (target - view.pos) * 0.06;
+  view.last = at;
+  return view.pos;
+}
+
+// The app's waveform colours (see waveform.wgsl): RGB colours each slice
+// by the balance of its bands, fading quiet tails to grey and lighting the
+// start of a hit white; 3-Band layers low, mid and high; Mono shades one
+// tint by how bright the sound is.
+const look = { style: "rgb", colors: [[0.784, 0.216, 0.176], [0.941, 0.659, 0.188], [0.706, 0.894, 1]], half: false };
+function setLook(l) {
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const key = JSON.stringify(l);
+  if (look.key === key) return;
+  Object.assign(look, { key, style: l.style, colors: l.colors.map(hex), half: !!l.half });
+  quality.pick = l.quality || "auto";
+  if (quality.pick !== "auto") setQuality(quality.pick === "low"); else { quality.since = 0; setQuality(false); }
+  ovCache = null; tiles.clear();
+}
+const LIFT = [1, 1.4, 2], LOW_WEIGHT = 1.6, BAND_MID = 0.75, BAND_HIGH = 0.2, BAND_BOTH = [0.7, 0.6, 0.6];
+const QUIET = [0.02, 0.3], QUIET_GREY = [0.58, 0.58, 0.6], ATTACK_WHITE = 0.75, ATTACK_RISE = [1.6, 2.6], ATTACK_BACK = [0.06, 0.015];
+const EDGE_SHADE = 0.62, BASS_GLARE = 0.32, WAVE_TOP = 0.72, HIGH_SHELF = 0.12;
+const vmax = c => Math.max(c[0], c[1], c[2]);
+const curve = v => Math.min(1, Math.pow(v, 0.8) * 0.94);
+const body = (rms, peak) => Math.min(rms * 2, peak);
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const WHITE = [1, 1, 1];
+// One column's slices merged, as levels (the bytes are square roots of
+// the level): peaks by the largest, RMS by mean power.
+const col = { pk: [0, 0, 0, 0], rm: [0, 0, 0, 0] };
+function merge(bins, a, b) {
+  const pk = col.pk, rm = col.rm;
+  pk[0] = pk[1] = pk[2] = pk[3] = 0;
+  const acc = [0, 0, 0, 0];
+  for (let i = a; i < b; i++) {
+    const o = i * 8;
+    for (let k = 0; k < 4; k++) {
+      const v = bins[o + k]; if (v > pk[k]) pk[k] = v;
+      const r = bins[o + 4 + k] / 255, r2 = r * r; acc[k] += r2 * r2;
+    }
+  }
+  const n = Math.max(1, b - a);
+  for (let k = 0; k < 4; k++) { pk[k] = pk[k] * pk[k] / 65025; rm[k] = Math.sqrt(acc[k] / n); }
+  return col;
+}
+// The loudest overall peak in slices a to b, for the attacks.
+function peakIn(bins, a, b) {
+  let m = 0;
+  for (let i = Math.max(0, a); i < b; i++) { const v = bins[i * 8 + 3]; if (v > m) m = v; }
+  return m * m / 65025;
+}
+function bandColor(rm) {
+  const c = look.colors, w = [0, 1, 2].map(k => rm[k] * rm[k] / LIFT[k] * (k ? 1 : LOW_WEIGHT) + 1e-5), sum = w[0] + w[1] + w[2];
+  const mix = [0, 1, 2].map(ch => (w[0] * c[0][ch] + w[1] * c[1][ch] + w[2] * c[2][ch]) / sum);
+  const v = (w[0] * vmax(c[0]) + w[1] * vmax(c[1]) + w[2] * vmax(c[2])) / sum;
+  const s = v / Math.max(vmax(mix), 0.35);
+  return mix.map(x => x * s);
+}
+// RGB's glare: the bass's share, so a kick glows on its centre line.
+function glare(rm) {
+  const w = [0, 1, 2].map(k => rm[k] * rm[k] / LIFT[k] + 1e-5);
+  return BASS_GLARE * w[0] / (w[0] + w[1] + w[2]);
+}
+const inks = new Map();
+// A colour as a fill style, scaled; rounded so the strings are reused.
+function ink(c, k = 1) {
+  const r = Math.round(Math.min(1, c[0] * k) * 63), g = Math.round(Math.min(1, c[1] * k) * 63), b = Math.round(Math.min(1, c[2] * k) * 63);
+  const id = (r << 12) | (g << 6) | b;
+  let s = inks.get(id);
+  if (!s) { s = `rgb(${r * 4.05 | 0},${g * 4.05 | 0},${b * 4.05 | 0})`; inks.set(id, s); }
+  return s;
+}
+// A bar `h` (0 to 1) tall at x, from the middle line both ways or, for a
+// half waveform, up from the bottom.
+function bar(g, x, w, h, H, style) {
+  if (h <= 0) return;
+  g.fillStyle = style;
+  if (look.half) g.fillRect(x, H - h * H, w, h * H);
+  else g.fillRect(x, H / 2 - h * H / 2, w, h * H);
+}
+// A shape h tall in colour c, lightest on the centre line and darker to
+// its edges, with a white glare on the centre line: drawn as rings.
+const RINGS = [1, 0.875, 0.75, 0.625, 0.5, 0.375, 0.25, 0.125];
+function shaded(g, x, w, h, H, c, gl) {
+  for (const f of RINGS) {
+    const t = f - 0.0625, cc = 0.5 + 0.5 * Math.cos(Math.PI * t);
+    const k = EDGE_SHADE + (1 - EDGE_SHADE) * cc;
+    bar(g, x, w, h * f, H, ink(mixc([c[0] * k, c[1] * k, c[2] * k], WHITE, gl * cc)));
+  }
+}
+function monoColor(rm) {
+  const tint = look.colors[0], tone = Math.max(0, Math.min(1, (rm[1] * 0.6 + rm[2] * 1.6) / Math.max(rm[3], 0.05)));
+  return mixc(tint.map(v => v * 0.55), mixc(tint, WHITE, 0.85), tone);
+}
+// One column of the waveform. `before` is the loudest peak just before
+// it, for the white attacks (null to skip them).
+function column(g, x, w, H, c, overview, before) {
+  if (look.style === "bands") {
+    const cl = look.colors;
+    if (overview) {
+      const p = c.pk.map(Math.sqrt), sum = p[0] + p[1] + p[2] + 1e-5, h = Math.min(1, c.pk[3] * 0.95);
+      bar(g, x, w, h, H, ink(cl[2]));
+      bar(g, x, w, h * (p[0] + p[1]) / sum, H, ink(cl[1]));
+      bar(g, x, w, h * p[0] / sum, H, ink(cl[0]));
+      return;
+    }
+    const lr = curve(body(c.rm[0], c.pk[0])) * WAVE_TOP, mr = curve(body(c.rm[1], c.pk[1]) * BAND_MID) * WAVE_TOP, hr = curve(body(c.rm[2], c.pk[2]) * BAND_HIGH) * WAVE_TOP;
+    bar(g, x, w, Math.max(lr, mr), H, ink(lr > mr ? cl[0] : cl[1]));
+    bar(g, x, w, Math.min(lr, mr), H, ink([cl[1][0] * BAND_BOTH[0], cl[1][1] * BAND_BOTH[1], cl[1][2] * BAND_BOTH[2]]));
+    bar(g, x, w, hr, H, ink(cl[2]));
+    return;
+  }
+  let h;
+  if (overview) {
+    const b = [0, 1, 2].map(k => c.pk[k] / LIFT[k]);
+    h = Math.min(1, c.pk[3] * (b[0] + b[1] + HIGH_SHELF * b[2]) / Math.max(b[0] + b[1] + b[2], 1e-5) * 0.95);
+  } else h = curve(body(c.rm[3], c.pk[3])) * WAVE_TOP;
+  if (look.style === "mono") { shaded(g, x, w, h, H, monoColor(c.rm), 0); return; }
+  let cc = bandColor(c.rm);
+  if (!overview) {
+    const loud = smooth(QUIET[0], QUIET[1], c.pk[3]);
+    if (before != null) {
+      const ws = [0, 1, 2].map(k => c.rm[k] * c.rm[k] / LIFT[k] + 1e-5), sum = ws[0] + ws[1] + ws[2];
+      const spread = 3 * Math.min(ws[0], ws[1], ws[2]) / sum;
+      const attack = smooth(ATTACK_RISE[0], ATTACK_RISE[1], c.pk[3] / Math.max(before, 0.01));
+      cc = mixc(cc, WHITE, ATTACK_WHITE * smooth(0.15, 0.55, spread) * attack * loud);
+    }
+    cc = mixc(QUIET_GREY, cc, loud);
+  }
+  shaded(g, x, w, h, H, cc, glare(c.rm));
+}
+
+let ovCache = null;
+function drawOverview() { ovCache = null; }
+function renderOverview(w) {
+  const c = document.createElement("canvas"); c.width = $("dkOv").width; c.height = $("dkOv").height;
+  const g = c.getContext("2d");
+  if (w && w.bins && c.width) {
+    const per = w.n / c.width;
+    for (let x = 0; x < c.width; x++) {
+      const a = Math.floor(x * per), b = Math.max(a + 1, Math.floor((x + 1) * per));
+      column(g, x, 1, c.height, merge(w.bins, a, Math.min(w.n, b)), true, null);
+    }
+  }
+  return c;
+}
+// The big waveform's tiles, by their index along the track at the zoom
+// they were drawn at.
+const TILE = 256;
+const tiles = new Map();
+let tileKey = "";
+function renderTile(w, k, tw, H, secPerPx, step) {
+  const c = document.createElement("canvas"); c.width = tw; c.height = H;
+  const g = c.getContext("2d"), attacks = !quality.low && look.style === "rgb";
+  const back = ATTACK_BACK.map(s => Math.round(s * w.rate));
+  for (let x = 0; x < tw; x += step) {
+    const s0 = (k * tw + x) * secPerPx;
+    const a = Math.floor(s0 * w.rate), b = Math.floor((s0 + step * secPerPx) * w.rate);
+    if (b <= 0 || a >= w.n) continue;
+    const lo = Math.max(0, a);
+    const before = attacks ? peakIn(w.bins, lo - back[0], lo - back[1]) : null;
+    column(g, x, step, H, merge(w.bins, lo, Math.min(w.n, Math.max(a + 1, b))), false, before);
+  }
+  return c;
+}
+function cueColor(n) { const t = decks.tracks[dk], info = t && t.cues.find(x => x.n === n); return (info && info.color) || PAD_COLORS[n % 8]; }
+const keyColor = num => KEY_COLORS[(num - 1 + 12) % 12] || "#59d98e";
+function frame(at) {
+  requestAnimationFrame(frame);
+  if (tab !== "deck" || !authed) return;
+  const dt = at - (frame.prev || at);
+  // Low quality: at most 60 frames a second.
+  if (quality.low && frame.prev && dt < 1000 / 60 - 2) return;
+  frame.prev = at;
+  timeFrame(at, dt);
+  const t = decks.tracks[dk], w = decks.waves[dk], s = ds(), p = decks.pos[dk];
+  const pos = nowPos(at);
+  const dpr = pixelRatio();
+  // Overview: the whole track, the part played dimmed, hot cues and key
+  // changes as lines.
+  const oc = $("dkOv"), og = oc.getContext("2d");
+  if (!ovCache || ovCache.id !== (w && w.id) || ovCache.bins !== (w && w.bins) || ovCache.look !== look.key) ovCache = { id: w && w.id, bins: w && w.bins, look: look.key, c: renderOverview(w) };
+  og.clearRect(0, 0, oc.width, oc.height);
+  og.drawImage(ovCache.c, 0, 0);
+  if (t && t.duration > 0 && pos != null) {
+    const x = pos / t.duration * oc.width;
+    og.fillStyle = "#000000a0"; og.fillRect(0, 0, x, oc.height);
+    if (s) s.hotcues.forEach((c, i) => { if (c) { og.fillStyle = cueColor(i); og.fillRect(Math.round(c.at / t.duration * oc.width), 0, dpr, oc.height); } });
+    for (const [at2, , num] of t.keys || []) {
+      const kx = Math.round(at2 / t.duration * oc.width);
+      og.fillStyle = keyColor(num); og.fillRect(kx, 0, dpr, oc.height);
+      og.beginPath(); og.moveTo(kx, 0); og.lineTo(kx + 5 * dpr, 0); og.lineTo(kx, 5 * dpr); og.fill();
+    }
+    og.fillStyle = "#fff"; og.fillRect(x - dpr / 2, 0, dpr, oc.height);
+  }
+  // The big waveform, the play position in the middle.
+  const c = $("dkWave"), g = c.getContext("2d"), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  if (!t || pos == null) return;
+  const span = WINDOW * Math.max(0.5, Math.min(1.4, W / dpr / 1100)), secPerPx = span / W;
+  // The view snapped to whole device pixels, so the tiles stay sharp.
+  const P = pos / secPerPx, left = Math.round(P - W / 2), start = left * secPerPx;
+  const toX = sec => sec / secPerPx - left;
+  if (s && s.loop.on && s.loop.end > s.loop.start) { g.fillStyle = "#b69cff29"; g.fillRect(toX(s.loop.start), 0, (s.loop.end - s.loop.start) / secPerPx, H); }
+  // Beats behind the waveform, faint; bars amber.
+  const beats = t.beats || [];
+  let lo = 0, hi = beats.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; beats[m] < start ? lo = m + 1 : hi = m; }
+  if (beats.length > 1 && (beats[1] - beats[0]) / secPerPx > 4 * dpr)
+    for (let i = lo; i < beats.length && beats[i] <= start + span; i++) {
+      const bar4 = (i - t.downbeat) % 4 === 0;
+      g.fillStyle = bar4 ? "#e8b33b66" : "#ffffff22";
+      g.fillRect(Math.round(toX(beats[i])), 0, bar4 ? Math.max(1, Math.round(dpr)) : 1, H);
+    }
+  if (w && w.bins) {
+    const tw = TILE * dpr, step = Math.max(1, Math.round(dpr));
+    const key = `${w.id}|${secPerPx}|${H}|${look.key}|${quality.low}`;
+    if (key !== tileKey || tiles.bins !== w.bins) { tiles.clear(); tileKey = key; tiles.bins = w.bins; }
+    const k0 = Math.floor(left / tw), k1 = Math.floor((left + W) / tw);
+    for (let k = k0; k <= k1; k++) {
+      if (k * tw * secPerPx > w.n / w.rate || (k + 1) * tw * secPerPx < 0) continue;
+      let tile = tiles.get(k);
+      if (!tile) {
+        tile = renderTile(w, k, tw, H, secPerPx, step); tiles.set(k, tile);
+        // Keep the tiles near the play position only.
+        if (tiles.size > 24) for (const old of tiles.keys()) if (old < k0 - 4 || old > k1 + 4) tiles.delete(old);
+      }
+      g.drawImage(tile, k * tw - left, 0);
+    }
+  }
+  // Key changes: a line in the key's colour with its name on a flag.
+  g.font = `700 ${10 * dpr}px -apple-system, sans-serif`;
+  for (const [ks, label, num] of t.keys || []) {
+    const x = Math.round(toX(ks)); if (x < -60 * dpr || x > W) continue;
+    const kc = keyColor(num), tw2 = g.measureText(label).width + 8 * dpr;
+    g.fillStyle = kc; g.fillRect(x, 0, Math.max(1, Math.round(1.5 * dpr)), H);
+    g.fillRect(x, 6 * dpr, tw2, 15 * dpr);
+    g.fillStyle = "#0c0c0e"; g.fillText(label, x + 4 * dpr, 17 * dpr);
+  }
+  // Hot cues with their number.
+  g.font = `bold ${10 * dpr}px -apple-system, sans-serif`;
+  if (s) s.hotcues.forEach((cue, i) => {
+    if (!cue) return;
+    const x = Math.round(toX(cue.at)); if (x < -20 * dpr || x > W) return;
+    g.fillStyle = cueColor(i); g.fillRect(x, 0, Math.max(1, Math.round(1.5 * dpr)), H);
+    g.fillRect(x, H - 15 * dpr, 15 * dpr, 15 * dpr);
+    g.fillStyle = "#000"; g.fillText(String(i + 1), x + 3 * dpr, H - 4 * dpr);
+  });
+  g.fillStyle = "#fff"; g.fillRect(Math.round(W / 2 - dpr), 0, Math.max(2, Math.round(2 * dpr)), H);
+  // Time left, the phrase counter and the phrase bar.
+  if (at - (frame.last || 0) > 100) {
+    frame.last = at;
+    const left2 = Math.max(0, t.duration - pos);
+    $("dkLeft").textContent = "-" + time(left2); $("dkLeft").classList.toggle("end", left2 < 30 && left2 > 0);
+    drawCount(t, pos); markPhr(pos);
+    if (p) $("dkVu").style.height = (100 - Math.min(1, p.vu) * 100) + "%";
+  }
+}
+layout();
+requestAnimationFrame(frame);
+
+connect();
+</script>
+</body>
+</html>

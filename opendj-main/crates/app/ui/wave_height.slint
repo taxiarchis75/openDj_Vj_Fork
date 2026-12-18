@@ -1,0 +1,540 @@
+// How tall the large scrolling waveforms are: ten steps, 1 to 10, 3 being
+// the height they always had, kept per layout. Set from the grip under the
+// waveforms, the waveforms button's arrow, a waveform's right-click menu,
+// ⌥⌘↑ / ⌥⌘↓, View and controllers; the app saves it (waveform_height.rs).
+// The window turns a step into pixels for its layout and shows a lower
+// one while the library would get too little room.
+import { Theme } from "theme.slint";
+import { WaveLook } from "wave_look.slint";
+import { WaveZoom } from "zoom.slint";
+import { Switch } from "controls.slint";
+import { AccentUi } from "accent.slint";
+
+export global WaveHeight {
+    // Each layout's step, by layout number (0 2-Deck, 1 Player,
+    // 2 4-Deck, 3 Prep, 4 2-Deck Basic): 1 to `steps`.
+    in property <[int]> levels: [3, 3, 3, 3, 3];
+    in property <int> steps: 10;
+    in property <int> default-level: 3;
+    // The layout showing, kept up to date by the window.
+    in-out property <int> layout;
+    out property <int> level: layout >= 0 && layout < levels.length ? levels[layout] : default-level;
+    // Counts each change, so the step can show a moment.
+    in property <int> changes;
+    // While the drop-down's slider is dragged: the step under the pointer,
+    // between whole steps, for the window to show the waveforms at.
+    in-out property <bool> sliding;
+    in-out property <float> slide: 3;
+    // Asks the app for a step in a layout; it keeps it in range and saves it.
+    callback set-level(layout: int, level: int);
+
+    public function pick(level: int) {
+        set-level(layout, clamp(level, 1, steps));
+    }
+    public function step(by: int) {
+        pick(level + by);
+    }
+    public function reset() {
+        pick(default-level);
+    }
+}
+
+// A title at the left of a row, all the same width so the controls line up.
+component RowTitle inherits Text {
+    width: 64px;
+    font-family: Theme.title-font;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    color: Theme.n-6e6e73;
+    vertical-alignment: center;
+}
+
+// A slider over `steps` steps, its value at the right. It follows the
+// pointer (`changed` with `slide`) and settles on the nearest step when
+// let go; arrow keys move a step and a double-click goes back to the
+// default.
+component WaveSlider inherits HorizontalLayout {
+    in property <int> steps: 10;
+    in property <int> default-level: 1;
+    in property <int> fits: 1000;
+    // Where it is now, possibly between steps.
+    in property <float> shown: 1;
+    in property <string> readout;
+    out property <float> slide;
+    out property <bool> sliding;
+    property <float> at-level: sliding ? slide : shown;
+    callback changed();
+    callback settled(step: int);
+    callback stepped(by: int);
+    callback reset();
+    spacing: 10px;
+    track := Rectangle {
+        height: 28px;
+        horizontal-stretch: 1;
+        property <length> span: self.width - 16px;
+        property <float> at: (at-level - 1) / (steps - 1);
+        // A thin track, filled in lilac up to a small lilac thumb.
+        Rectangle { x: 8px; y: 13px; width: track.span; height: 2px; border-radius: Theme.corner(1px); background: Theme.panel-raised.brighter(0.3); }
+        Rectangle { x: 8px; y: 13px; width: track.span * track.at; height: 2px; border-radius: Theme.corner(1px); background: Theme.accent; }
+        Rectangle {
+            x: 8px + track.span * track.at - 6px;
+            y: 8px;
+            width: 12px;
+            height: 12px;
+            border-radius: Theme.corner(6px);
+            background: Theme.accent;
+        }
+        keys := FocusScope {
+            key-pressed(e) => {
+                if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                    root.stepped(1);
+                    return accept;
+                }
+                if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                    root.stepped(-1);
+                    return accept;
+                }
+                reject
+            }
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            pure function level-at(x: length) -> float {
+                1 + clamp((x - 8px) / max(track.span, 1px), 0, 1) * (steps - 1)
+            }
+            double-clicked => { root.reset(); }
+            pointer-event(e) => {
+                if e.button != PointerEventButton.left {
+                    return;
+                }
+                if e.kind == PointerEventKind.down {
+                    keys.focus();
+                    root.slide = level-at(self.mouse-x);
+                    root.sliding = true;
+                    root.changed();
+                } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.sliding {
+                    root.sliding = false;
+                    root.settled(round(root.slide));
+                }
+            }
+            moved => {
+                if self.pressed && root.sliding {
+                    root.slide = level-at(self.mouse-x);
+                    root.changed();
+                }
+            }
+        }
+    }
+    Text {
+        width: 40px;
+        text: root.readout;
+        color: Theme.text;
+        font-family: Theme.number-font;
+        font-size: 12.5px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// Choices side by side on a dark track, the chosen one a lighter grey
+// tab; a click picks one.
+component WaveSegments inherits Rectangle {
+    in property <[string]> choices;
+    in property <int> chosen;
+    // Small color swatches for each choice, shown in place of its name.
+    in property <[[color]]> swatches;
+    callback picked(index: int);
+    height: 34px;
+    horizontal-stretch: 1;
+    border-radius: Theme.corner(8px);
+    background: Theme.segment-track;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for c[i] in choices: Rectangle {
+            property <bool> on: i == chosen;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            border-radius: Theme.corner(6px);
+            background: on ? Theme.segment-pick : sta.has-hover ? Theme.n-ffffff10 : transparent;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                if i < swatches.length: HorizontalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    for sw in swatches[i]: Rectangle { width: 6px; border-radius: Theme.corner(1.5px); background: sw; }
+                }
+                if i >= swatches.length: Text {
+                    text: c;
+                    color: on ? Theme.text : Theme.text-dim;
+                    font-size: 12px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            sta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(i); }
+            }
+        }
+    }
+}
+
+// Mono's Custom tints: the accent swatches as small dots, the picked one
+// ringed.
+component TintDots inherits HorizontalLayout {
+    in property <int> chosen;
+    callback picked(index: int);
+    spacing: 2px;
+    alignment: space-between;
+    horizontal-stretch: 1;
+    for c[i] in AccentUi.swatches: Rectangle {
+        width: 26px;
+        height: 26px;
+        y: 4px;
+        Rectangle {
+            border-radius: Theme.corner(13px);
+            border-width: 2px;
+            border-color: i == root.chosen ? Theme.text : ta.has-hover ? Theme.border : transparent;
+        }
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            border-radius: Theme.corner(8px);
+            background: c;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.picked(i); }
+        }
+    }
+}
+
+// A row: its title at the left, its control filling the rest.
+component WaveRow inherits HorizontalLayout {
+    in property <string> title;
+    height: 34px;
+    spacing: 8px;
+    RowTitle { text: root.title; }
+    @children
+}
+
+// The waveforms button's drop-down: the height and zoom as sliders, then
+// how the waveforms look, each a title with its choices side by side, and
+// phrases, lyrics and Follow EQ as switches. No lists to open: every choice is one click. Dragging the height slider resizes the waveforms
+// as it moves and settles on the nearest of the ten steps when let go;
+// arrow keys move a step. `fits` is the highest step the window has room for now; a
+// higher one can still be chosen and shows once there is room.
+export component WaveHeightList inherits VerticalLayout {
+    in property <int> fits: 10;
+    // A choice was made (the window shows the waveforms if hidden).
+    callback picked();
+    padding: 14px;
+    padding-top: 10px;
+    spacing: 12px;
+    WaveRow {
+        title: "HEIGHT";
+        WaveSlider {
+            steps: WaveHeight.steps;
+            default-level: WaveHeight.default-level;
+            fits: root.fits;
+            shown: WaveHeight.level;
+            readout: round(self.sliding ? self.slide : WaveHeight.level);
+            changed => {
+                WaveHeight.slide = self.slide;
+                WaveHeight.sliding = true;
+            }
+            settled(step) => {
+                WaveHeight.sliding = false;
+                WaveHeight.pick(step);
+                root.picked();
+            }
+            stepped(by) => {
+                WaveHeight.step(by);
+                root.picked();
+            }
+            reset => {
+                WaveHeight.reset();
+                root.picked();
+            }
+        }
+    }
+    WaveRow {
+        title: "ZOOM";
+        WaveSlider {
+            steps: WaveZoom.steps;
+            default-level: WaveZoom.default-level;
+            shown: WaveZoom.position;
+            readout: WaveZoom.percent(self.sliding ? round(self.slide) : WaveZoom.level);
+            changed => { WaveZoom.seek(self.slide); }
+            settled(step) => { WaveZoom.set-level(step); }
+            stepped(by) => { WaveZoom.step(by); }
+            reset => { WaveZoom.reset(); }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.border; }
+    WaveRow {
+        title: "SIZE";
+        WaveSegments {
+            choices: ["Full", "Half"];
+            chosen: WaveLook.half ? 1 : 0;
+            picked(i) => {
+                WaveLook.pick-half(i == 1);
+                root.picked();
+            }
+        }
+    }
+    WaveRow {
+        title: "STYLE";
+        WaveSegments {
+            choices: ["RGB", "3-Band", "Stems", "Mono"];
+            chosen: WaveLook.color;
+            picked(i) => {
+                WaveLook.pick-color(i);
+                root.picked();
+            }
+        }
+    }
+    // RGB's palette, only with RGB.
+    if WaveLook.color == 0: WaveRow {
+        title: "COLOR";
+        WaveSegments {
+            choices: WaveLook.skin-colors.length > 0 ? ["Red-Amber", "Red-Green-Blue", "Skin"] : ["Red-Amber", "Red-Green-Blue"];
+            swatches: WaveLook.skin-colors.length > 0
+                ? [[Theme.f-c8372d, Theme.f-f0a830, Theme.f-b4e4ff], [Theme.f-e8322a, Theme.f-3cd25a, Theme.f-3c82ff], WaveLook.skin-colors]
+                : [[Theme.f-c8372d, Theme.f-f0a830, Theme.f-b4e4ff], [Theme.f-e8322a, Theme.f-3cd25a, Theme.f-3c82ff]];
+            chosen: WaveLook.rgb-palette;
+            picked(i) => {
+                WaveLook.pick-rgb-palette(i);
+                root.picked();
+            }
+        }
+    }
+    // The 3-Band palette, only with 3-Band.
+    if WaveLook.color == 1: WaveRow {
+        title: "COLOR";
+        WaveSegments {
+            choices: WaveLook.skin-colors.length > 0 ? ["Blue-Orange", "Lilac-Cyan", "Skin"] : ["Blue-Orange", "Lilac-Cyan"];
+            swatches: WaveLook.skin-colors.length > 0
+                ? [[Theme.f-0050e0, Theme.f-f8a000, Theme.f-f0e8d0], [Theme.f-b69cff, Theme.f-22c7e0, Theme.f-f4fbff], WaveLook.skin-colors]
+                : [[Theme.f-0050e0, Theme.f-f8a000, Theme.f-f0e8d0], [Theme.f-b69cff, Theme.f-22c7e0, Theme.f-f4fbff]];
+            chosen: WaveLook.palette;
+            picked(i) => {
+                WaveLook.pick-palette(i);
+                root.picked();
+            }
+        }
+    }
+    // Mono's tint: the accent, white, or one of the accent swatches.
+    if WaveLook.color == 3: WaveRow {
+        title: "COLOR";
+        WaveSegments {
+            choices: ["Accent", "White", "Custom"];
+            chosen: WaveLook.mono-tint;
+            picked(i) => {
+                WaveLook.pick-mono-tint(i);
+                root.picked();
+            }
+        }
+    }
+    if WaveLook.color == 3 && WaveLook.mono-tint == 2: WaveRow {
+        title: "";
+        TintDots {
+            chosen: WaveLook.mono-swatch;
+            picked(i) => {
+                WaveLook.pick-mono-swatch(i);
+                root.picked();
+            }
+        }
+    }
+    // How the stems are laid out, in place of a palette, only with Stems.
+    if WaveLook.color == 2: WaveRow {
+        title: "LAYOUT";
+        WaveSegments {
+            choices: ["Layered", "Split"];
+            chosen: WaveLook.stem-layout;
+            picked(i) => {
+                WaveLook.pick-stem-layout(i);
+                root.picked();
+            }
+        }
+    }
+    WaveRow {
+        title: "NEEDLE";
+        WaveSegments {
+            choices: ["Center", "Left"];
+            chosen: WaveLook.needle < 0.5 ? 1 : 0;
+            picked(i) => {
+                WaveLook.pick-needle-left(i == 1);
+                root.picked();
+            }
+        }
+    }
+    // Phrases (the bar on the overviews and the flags on the large
+    // waveforms, together) and the track's timed lyrics along the bottom
+    // of the large waveforms, each an on/off switch, side by side.
+    WaveRow {
+        title: "PHRASES";
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                on: WaveLook.phrases > 0;
+                toggled(on) => {
+                    WaveLook.pick-phrases(on ? 3 : 0);
+                    root.picked();
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        RowTitle { text: "LYRICS"; }
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                on: WaveLook.vocals == 2;
+                toggled(on) => {
+                    WaveLook.pick-vocals(on ? 2 : 0);
+                    root.picked();
+                }
+            }
+        }
+    }
+    // Follow EQ: the large waveforms lose what the EQ knobs turn down.
+    WaveRow {
+        title: "EQ";
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                on: WaveLook.follows-eq;
+                toggled(on) => {
+                    WaveLook.pick-follows-eq(on);
+                    root.picked();
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}
+
+// The grip on the line under the waveforms. Dragging it stretches the
+// waveforms smoothly with the pointer; letting go settles them on the
+// nearest step. The step shows as a number in the middle while dragging
+// and a moment after any change; double-click goes back to 3. Placed over
+// the whole window, so the grip's hit area can reach over the decks.
+export component WaveHeightGrip inherits Rectangle {
+    // Where the waveforms are, in the window.
+    in property <length> strip-top;
+    in property <length> strip-height;
+    // The strip's height at each step, 1 first, and the highest step that
+    // fits now.
+    in property <[length]> heights;
+    in property <int> fits: 10;
+    // The step showing (lower than the chosen one while it doesn't fit).
+    in property <int> shown: 3;
+    // While dragging: the strip's height under the pointer, for the window
+    // to show in place of the step's.
+    out property <bool> dragging;
+    out property <length> drag-height;
+    // Whether this press has moved the strip yet: a click alone keeps the
+    // step.
+    property <bool> stretched;
+    property <int> height-changes: WaveHeight.changes;
+    property <bool> flash;
+    changed height-changes => {
+        flash = true;
+        hide.running = false;
+        hide.running = true;
+    }
+    hide := Timer {
+        interval: 900ms;
+        running: false;
+        triggered => {
+            flash = false;
+            self.running = false;
+        }
+    }
+    // The step whose strip height is nearest `h`, among those that fit.
+    pure function nearest(h: length) -> int {
+        let top = max(fits, 1);
+        let i1 = abs(heights[0] - h) <= abs(heights[1] - h) ? 1 : 2;
+        let i2 = abs(heights[i1 - 1] - h) <= abs(heights[2] - h) ? i1 : 3;
+        let i3 = abs(heights[i2 - 1] - h) <= abs(heights[3] - h) ? i2 : 4;
+        let i4 = abs(heights[i3 - 1] - h) <= abs(heights[4] - h) ? i3 : 5;
+        let i5 = abs(heights[i4 - 1] - h) <= abs(heights[5] - h) ? i4 : 6;
+        let i6 = abs(heights[i5 - 1] - h) <= abs(heights[6] - h) ? i5 : 7;
+        let i7 = abs(heights[i6 - 1] - h) <= abs(heights[7] - h) ? i6 : 8;
+        let i8 = abs(heights[i7 - 1] - h) <= abs(heights[8] - h) ? i7 : 9;
+        let i9 = abs(heights[i8 - 1] - h) <= abs(heights[9] - h) ? i8 : 10;
+        min(i9, top)
+    }
+    // The step's number, in the middle of the waveforms.
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: strip-top + (strip-height - self.height) / 2;
+        width: max(self.height, number.preferred-width + 20px);
+        height: 26px;
+        border-radius: Theme.corner(13px);
+        background: Theme.s-000000c0;
+        border-width: 1px;
+        border-color: dragging ? Theme.accent : Theme.border;
+        opacity: dragging || flash ? 1 : 0;
+        animate opacity { duration: 180ms; }
+        number := Text {
+            text: dragging ? nearest(drag-height) : shown;
+            color: Theme.text;
+            font-family: Theme.number-font;
+            font-size: 14px;
+            font-weight: 700;
+        }
+    }
+    // The grip: a lilac pill in the middle of the line, while the pointer
+    // is near the line or dragging.
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: strip-top + strip-height - 3px;
+        width: 40px;
+        height: 5px;
+        border-radius: Theme.corner(2.5px);
+        background: Theme.accent;
+        opacity: grip.has-hover || dragging ? 1 : 0;
+        animate opacity { duration: 120ms; }
+    }
+    grip := TouchArea {
+        x: 0;
+        y: strip-top + strip-height - 4px;
+        width: root.width;
+        height: 8px;
+        mouse-cursor: row-resize;
+        pointer-event(e) => {
+            if e.button != PointerEventButton.left {
+                return;
+            }
+            if e.kind == PointerEventKind.down {
+                drag-height = strip-height;
+                stretched = false;
+                dragging = true;
+            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && dragging {
+                let step = nearest(drag-height);
+                dragging = false;
+                if stretched && step != WaveHeight.level {
+                    WaveHeight.pick(step);
+                }
+            }
+        }
+        // The strip follows the pointer between the lowest step and the
+        // highest that fits. Measured from where the grip is now, as the
+        // grip moves with the strip.
+        moved => {
+            if self.pressed && dragging {
+                drag-height = clamp(self.y + self.mouse-y - strip-top, heights[0], heights[max(fits, 1) - 1]);
+                stretched = true;
+            }
+        }
+        double-clicked => { WaveHeight.reset(); }
+    }
+}

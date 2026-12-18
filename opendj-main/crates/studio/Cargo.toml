@@ -1,0 +1,51 @@
+[package]
+name = "opendj-studio"
+description = "openDJ Studio: a clip-launching DAW on openDJ's engine (test app)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "opendj-studio"
+path = "src/main.rs"
+
+[dependencies]
+# Tracks, clips, devices and Live sets: everything but the sound card and UI.
+opendj-studio-engine = { path = "../studio-engine" }
+# The Groove Box kits and samples. Without Whisper, which the studio
+# doesn't need.
+opendj-engine = { path = "../engine", default-features = false }
+# Runs plug-ins in helper processes (the client side only).
+opendj-plugin-host = { path = "../plugin-host", default-features = false }
+# openDJ's music library, for the Tracklist's Collection pane.
+opendj-library = { path = "../library" }
+opendj-skin = { path = "../skin" }
+cpal = "0.18"
+rtrb = "0.4"
+rusty_link = "0.4"
+# Pinned with opendj-push, whose Push screen leans on Slint keeping its
+# platform per thread.
+slint = { version = "=1.18.1", features = ["renderer-software"] }
+# MIDI keyboards and controllers.
+midir = "0.11"
+# Ableton Push 2 (shared with openDJ's Session deck).
+opendj-push = { path = "../push" }
+# The studio's settings (studio.json beside openDJ's settings.json).
+serde_json = "1"
+# The Push screen preview (`--push-preview`).
+png = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+# The system's own Open and Save dialogs (macOS and Linux ask osascript and
+# zenity).
+rfd = { version = "0.17", default-features = false }
+
+# On Linux, PipeWire's own devices when the system runs PipeWire (ALSA
+# otherwise), and real-time priority asked of rtkit over D-Bus, so it works
+# without root or a limits.conf entry.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18", features = ["pipewire", "realtime-dbus"] }
+
+[build-dependencies]
+slint-build = "~1.18"

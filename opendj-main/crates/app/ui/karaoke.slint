@@ -1,0 +1,494 @@
+// The karaoke screen: a window of its own for a second display, a TV or a
+// projector, with the line to sing big in the middle. The word being sung
+// fills with lilac as it is sung; dots count the beats in before a line
+// after a break. Double-click or F toggles full screen; Esc leaves it.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { TipChip } from "controls.slint";
+
+// Text of one size and weight, for the parts of the line being sung.
+component Part inherits Text {
+    vertical-alignment: center;
+    font-weight: 800;
+}
+
+// Styled runs keep wrapping and row height in one text layout. Color changes
+// never create a second glyph layer or a separately sized lyric prefix.
+component ArtworkLine inherits Rectangle {
+    in property <bool> active;
+    in property <string> text;
+    in property <string> sung;
+    in property <string> word;
+    in property <string> rest;
+    in property <float> part;
+    // The highlight color the sung words fill with.
+    in property <color> accent;
+    in property <length> font-size;
+    in property <length> viewport-y;
+    in property <length> viewport-height;
+    // Fade a complete row before it reaches the safety clip. The small
+    // separable 3x3 blur only draws for the rows in these edge zones.
+    property <float> edge: root.active ? 0 : clamp(1 - min(viewport-y, viewport-height - viewport-y - self.height) / max(1px, viewport-height * 0.18), 0, 1);
+    property <float> fade: (1 - edge) * (1 - edge);
+    property <length> blur-radius: edge * 4px;
+    property <color> word-color: root.accent.mix(Theme.f-ffffff80, clamp(root.part, 0, 1));
+    callback positioned(length);
+    changed active => { if self.active { self.positioned(self.y); } }
+    changed y => { if self.active { self.positioned(self.y); } }
+    changed height => { if self.active { self.positioned(self.y); } }
+    min-height: base.preferred-height;
+    max-height: base.preferred-height;
+    base := StyledText {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+        vertical-alignment: top;
+        text: root.active
+            ? @markdown("**<font color='\{root.accent}'>\{root.sung}</font><font color='\{root.word-color}'>\{root.word}</font>\{root.rest}**")
+            : @markdown("**\{root.text}**");
+        default-font-size: root.font-size;
+        default-color: root.active ? Theme.f-ffffff80 : Theme.f-ffffff59;
+        opacity: root.fade * (1 - root.edge);
+    }
+    if root.edge > 0 && root.edge < 1: Rectangle {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+        for sample in 9: StyledText {
+            x: (mod(sample, 3) - 1) * root.blur-radius;
+            y: (floor(sample / 3) - 1) * root.blur-radius;
+            width: parent.width;
+            height: parent.height;
+            vertical-alignment: top;
+            text: @markdown("**\{root.text}**");
+            default-font-size: root.font-size;
+            default-color: Theme.f-ffffff59;
+            opacity: root.fade * root.edge * (mod(sample, 3) == 1 ? 2 : 1) * (floor(sample / 3) == 1 ? 2 : 1) / 16;
+        }
+    }
+}
+
+// The lyrics as a column of the whole song that glides to the line being
+// sung, its words filling with the accent color, and count-in dots above it
+// before a line after a break. Sizes follow `unit`, the screen's height.
+export component KaraokeColumn inherits Rectangle {
+    in property <length> unit;
+    in property <[string]> lines;
+    in property <int> active-line: -1;
+    in property <string> sung;
+    in property <string> word;
+    in property <float> part;
+    in property <string> rest;
+    in property <int> count-in;
+    in property <color> accent: Theme.f-b69cff;
+    private property <length> scroll-y;
+    clip: true;
+    lyric-column := VerticalLayout {
+        y: root.unit * 0.32 - root.scroll-y;
+        width: parent.width;
+        height: self.preferred-height;
+        spacing: root.unit * 0.04;
+        animate y { duration: 480ms; easing: ease-in-out; }
+        for line[i] in root.lines: ArtworkLine {
+            text: line;
+            active: i == root.active-line;
+            viewport-y: self.y + lyric-column.y;
+            viewport-height: root.height;
+            sung: root.sung + root.word == "" && root.rest == "" ? line : root.sung;
+            word: root.word;
+            rest: root.rest;
+            part: root.part;
+            accent: root.accent;
+            font-size: max(18px, root.unit * 0.06);
+            positioned(offset) => { root.scroll-y = offset; }
+        }
+    }
+    // The count-in: a dot a beat, in the gap above the line to sing.
+    if root.count-in > 0: HorizontalLayout {
+        x: 0;
+        y: root.unit * 0.29;
+        height: root.unit * 0.02;
+        spacing: root.unit * 0.018;
+        alignment: start;
+        for i in root.count-in: Rectangle {
+            width: root.unit * 0.02;
+            border-radius: self.width / 2;
+            background: root.accent;
+        }
+    }
+}
+
+// The same column in Player's Now Playing, inside the main window; the app
+// fills it while Now Playing shows timed lyrics.
+export global PlayerKaraoke {
+    in property <bool> timed;
+    in property <[string]> lines;
+    in property <int> active-line: -1;
+    in property <string> sung;
+    in property <string> word;
+    in property <float> part;
+    in property <string> rest;
+    in property <int> count-in;
+    in property <color> accent: Theme.f-b69cff;
+}
+
+// A round button on the karaoke screen, with its key in a tip under it.
+component ScreenButton inherits Rectangle {
+    in property <bool> on;
+    in property <string> tip;
+    in property <string> tip-key;
+    in property <image> icon;
+    callback clicked();
+    out property <bool> hovered: touch.has-hover;
+    width: 44px;
+    height: 44px;
+    border-radius: Theme.corner(22px);
+    background: touch.has-hover ? Theme.f-ffffff33 : root.on ? Theme.f-ffffff24 : Theme.f-ffffff10;
+    Image {
+        width: 20px;
+        height: 20px;
+        source: root.icon;
+        colorize: root.on || touch.has-hover ? Theme.f-ffffff : Theme.f-ffffffb0;
+    }
+    // A dot under a view that is on.
+    if root.on: Rectangle {
+        y: parent.height - 7px;
+        width: 4px;
+        height: 4px;
+        border-radius: Theme.corner(2px);
+        background: Theme.f-ffffff;
+    }
+    // The app's tooltip chip (this window has no tooltip layer of its own).
+    property <bool> tip-shown;
+    changed hovered => {
+        if !self.hovered {
+            self.tip-shown = false;
+        }
+    }
+    Timer {
+        interval: 600ms;
+        running: touch.has-hover && !root.tip-shown;
+        triggered => { root.tip-shown = true; }
+    }
+    if root.tip-shown && touch.has-hover: TipChip {
+        y: parent.height + 6px;
+        x: parent.width - self.width;
+        width: tip-row.preferred-width;
+        height: 24px;
+        tip-row := HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 9px;
+            spacing: 10px;
+            Text { text: root.tip; color: Theme.text; font-size: 12px; vertical-alignment: center; }
+            Text { text: root.tip-key; color: Theme.text-dim; font-size: 12px; vertical-alignment: center; }
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component KaraokeWindow inherits Window {
+    title: "openDJ Karaoke";
+    icon: @image-url("icons/opendj.svg");
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    min-width: 480px;
+    min-height: 270px;
+    background: Theme.f-08080a;
+    default-font-family: Theme.font-family;
+
+    // 0 nothing playing, 1 no lyrics, 2 lyrics not timed, 3 lyrics.
+    in property <int> state;
+    in property <string> song;
+    in property <string> artist;
+    // The line before, the line to sing (sung part, the word being sung and
+    // how far, the rest), and the two lines after it.
+    in property <string> before;
+    in property <string> current-line;
+    in property <string> sung;
+    in property <string> word;
+    in property <float> part;
+    in property <string> rest;
+    in property <string> next;
+    in property <string> after;
+    // Letters in the line to sing, so a long one is set smaller to fit.
+    in property <int> letters: 20;
+    // Beats to the line, 1 to 4, shown as dots; 0 for none.
+    in property <int> count-in;
+    callback toggle-full-screen();
+    callback leave-full-screen();
+
+    property <length> big: min(self.height * 0.1, self.width * 1.7 / max(letters, 14));
+    // The cover beside the lyrics, or the lyrics on their own.
+    in property <bool> cover-on;
+    // 0 lyrics only, 1 cover beside lyrics.
+    property <int> view: cover-on ? 1 : 0;
+    // A scrolling column of the whole song instead of the four lines around
+    // the line to sing. Beside the cover the lyrics are always a column.
+    in property <bool> many-lines;
+    property <bool> column: cover-on || many-lines;
+    property <length> column-x: cover-on ? root.width * 0.515 : root.width * 0.24;
+    property <length> column-width: cover-on ? root.width * 0.40 : root.width * 0.62;
+    // The Cover and Full screen buttons, shown while the mouse moves.
+    in property <bool> show-controls;
+    in property <bool> is-full-screen;
+    callback toggle-cover();
+    // The mouse moved over the screen: show the buttons for a while.
+    callback poked();
+    in property <color> highlight: Theme.f-b69cff;
+    in property <image> cover;
+    in property <bool> has-cover;
+    property <color> lilac: highlight;
+    // Audience screens stay dark even when the main app uses Light appearance.
+    property <color> text-color: Theme.f-f2f2f7;
+    property <color> dim-color: Theme.f-8e8e93;
+
+    in property <[string]> artwork-lines;
+    in property <int> active-line: -1;
+    // One flat color from the cover, dark enough for white text.
+    in property <color> base-color: Theme.f-08080a;
+    // The openVJ sidecar's frame (Spout): the bottom layer of the output
+    // window, under the cover and the lyrics. Empty until openVJ publishes
+    // a frame; vj-opacity is where the mode transitions will crossfade.
+    in property <image> vj-frame;
+    in property <float> vj-opacity: 1;
+    if view == 1 && has-cover && state > 0: Rectangle { background: root.base-color; }
+
+    if root.vj-opacity > 0: Image {
+        source: root.vj-frame;
+        width: parent.width;
+        height: parent.height;
+        image-fit: ImageFit.cover;
+        opacity: root.vj-opacity;
+    }
+
+    Rectangle {
+        background: @radial-gradient(circle, lilac.with-alpha(0.10) 0%, Theme.f-08080a00 70%);
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.leave-full-screen();
+                return accept;
+            }
+            if e.text == "f" || e.text == "F" {
+                root.toggle-full-screen();
+                return accept;
+            }
+            if e.text == "c" || e.text == "C" {
+                root.toggle-cover();
+                return accept;
+            }
+            reject
+        }
+        TouchArea {
+            double-clicked => { root.toggle-full-screen(); }
+            changed mouse-x => { root.poked(); }
+            changed mouse-y => { root.poked(); }
+        }
+    }
+
+    // Title and artist, small along the top.
+    if state > 0 && !cover-on: Text {
+        x: 32px;
+        y: 24px;
+        width: parent.width - 64px;
+        text: root.artist == "" ? root.song : root.song + "  ·  " + root.artist;
+        color: root.dim-color.with-alpha(0.8);
+        font-size: max(14px, root.height * 0.028);
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    if state < 3: VerticalLayout {
+        x: root.view == 1 && root.state > 0 ? root.width * 0.515 : 0;
+        width: root.view == 1 && root.state > 0 ? root.width * 0.40 : root.width;
+        height: root.height;
+        alignment: center;
+        spacing: root.height * 0.03;
+        padding: root.view == 1 && root.state > 0 ? 0px : 48px;
+        Text {
+            text: root.state == 0 ? "openDJ Karaoke" : root.song;
+            color: root.text-color;
+            font-size: root.height * (root.view == 1 && root.state > 0 ? 0.045 : 0.08);
+            font-weight: 800;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.state == 0 ? "Lyrics show here for the track playing."
+                : root.state == 1 ? "No lyrics for this track"
+                : "These lyrics aren't timed, so they can't follow the song.";
+            color: root.state == 1 ? lilac : root.dim-color;
+            font-size: root.height * 0.04;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    if state == 3 && !column: VerticalLayout {
+        alignment: center;
+        padding-left: 48px;
+        padding-right: 48px;
+        spacing: root.height * 0.035;
+        Text {
+            text: root.before;
+            color: root.dim-color.with-alpha(0.45);
+            font-size: root.height * 0.045;
+            font-weight: 700;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        // The count-in: a dot a beat, gone one by one.
+        HorizontalLayout {
+            alignment: center;
+            spacing: root.height * 0.025;
+            height: root.height * 0.03;
+            for i in root.count-in: Rectangle {
+                width: root.height * 0.03;
+                border-radius: self.width / 2;
+                background: lilac;
+            }
+        }
+        // Shape the complete line once; the fill only clips a duplicate.
+        // Splitting it into separate text items changes kerning and spacing.
+        Rectangle {
+            height: root.big * 1.4;
+            property <length> line-width: full.preferred-width;
+            full := Part {
+                x: (parent.width - parent.line-width) / 2;
+                y: 0;
+                width: parent.line-width;
+                height: parent.height;
+                text: root.current-line;
+                color: root.highlight == Theme.f-ffffff ? Theme.f-ffffff66 : root.text-color;
+                font-size: root.big;
+            }
+            prefix := Part { text: root.sung; font-size: root.big; visible: false; }
+            through-word := Part { text: root.sung + root.word; font-size: root.big; visible: false; }
+            Rectangle {
+                x: full.x;
+                y: 0;
+                visible: root.sung != "" || (root.word != "" && root.part > 0);
+                width: min(parent.line-width, prefix.preferred-width + (through-word.preferred-width - prefix.preferred-width) * root.part);
+                height: parent.height;
+                clip: true;
+                Part { x: 0; y: 0; width: full.width; height: parent.height; text: root.current-line; color: root.lilac; font-size: root.big; }
+            }
+        }
+        Text {
+            text: root.next;
+            color: root.text-color.with-alpha(0.72);
+            font-size: root.big * 0.62;
+            font-weight: 700;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.after;
+            color: root.dim-color.with-alpha(0.6);
+            font-size: root.big * 0.5;
+            font-weight: 700;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    // A fixed cover origin and a flowing caption keep metadata below the art.
+    // The cover beside the lyrics.
+    if view == 1 && state > 0: Rectangle {
+        property <length> art-size: min(root.width * 0.30, root.height * 0.44);
+        x: root.width * 0.10 + (root.width * 0.30 - self.art-size) / 2;
+        y: root.height * 0.18;
+        width: self.art-size;
+        height: root.height * 0.72;
+        Rectangle {
+            x: 0; y: 0;
+            width: parent.art-size;
+            height: parent.art-size;
+            border-radius: Theme.corner(10px);
+            clip: true;
+            background: Theme.f-ffffff08;
+            if root.has-cover: Image {
+                x: 0; y: 0;
+                source: root.cover;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.cover;
+            }
+        }
+        VerticalLayout {
+            x: 0;
+            y: parent.art-size + root.height * 0.028;
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: root.height * 0.009;
+            Text {
+                text: root.song;
+                color: Theme.f-ffffff;
+                font-size: max(20px, root.height * 0.036);
+                font-weight: 700;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                max-lines: 2;
+                overflow: elide;
+            }
+            Text {
+                text: root.artist;
+                color: Theme.f-ffffffaa;
+                font-size: max(18px, root.height * 0.028);
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                max-lines: 2;
+                overflow: elide;
+            }
+        }
+    }
+    if column && state == 3: KaraokeColumn {
+        x: root.column-x;
+        y: root.height * 0.10;
+        width: root.column-width;
+        height: root.height * 0.80;
+        unit: root.height;
+        lines: root.artwork-lines;
+        active-line: root.active-line;
+        sung: root.sung;
+        word: root.word;
+        part: root.part;
+        rest: root.rest;
+        count-in: root.count-in;
+        accent: root.lilac;
+    }
+
+    // Cover and Full screen, top right. Shown while the mouse moves,
+    // so the audience normally sees none of them.
+    controls := HorizontalLayout {
+        x: root.width - self.preferred-width - 24px;
+        y: 20px;
+        height: 44px;
+        spacing: 12px;
+        // Kept up while the pointer rests on a button.
+        opacity: root.show-controls || cover-button.hovered || screen-button.hovered ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 250ms; }
+        cover-button := ScreenButton {
+            on: root.cover-on;
+            tip: "Cover";
+            tip-key: "C";
+            icon: Icons.picture;
+            clicked => { root.toggle-cover(); }
+        }
+        screen-button := ScreenButton {
+            on: false;
+            tip: root.is-full-screen ? "Exit full screen" : "Full screen";
+            tip-key: root.is-full-screen ? "Esc" : "F";
+            icon: root.is-full-screen
+                ? Icons.full-screen-exit
+                : Icons.full-screen;
+            clicked => { root.toggle-full-screen(); }
+        }
+    }
+
+    init => { keys.focus(); }
+}

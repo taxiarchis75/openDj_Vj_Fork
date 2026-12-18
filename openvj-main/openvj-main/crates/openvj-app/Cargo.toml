@@ -1,0 +1,62 @@
+[package]
+name = "openvj-app"
+description = "openVJ desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openvj"
+path = "src/main.rs"
+
+[features]
+default = ["link", "camera", "syphon"]
+# Ableton Link tempo sync. Builds the Link C++ SDK, which needs CMake and a C++ compiler.
+link = ["dep:rusty_link"]
+# Camera and capture-device input.
+camera = ["openvj-media/camera"]
+# Syphon input and output (macOS only; Syphon.framework comes with the syphon-core crate).
+syphon = ["openvj-media/syphon", "dep:syphon-core", "dep:objc2", "dep:objc2-metal"]
+
+[dependencies]
+openvj-audio.workspace = true
+openvj-core.workspace = true
+openvj-media.workspace = true
+openvj-render.workspace = true
+openvj-resolume.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+wgpu.workspace = true
+slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "compat-1-2", "unstable-wgpu-30", "unstable-winit-030", "accessibility"] }
+# Slint's internal drag and drop entry point, to feed it file drags from the Finder
+# (src/finder_drop.rs). Pinned to the exact slint version: bump both together.
+i-slint-core = "=1.18.1"
+pollster = "0.4"
+rfd = "0.17"
+midir = "0.11"
+# OSC input: openDJ's beat, phrase, track and cue events (src/osc.rs).
+rosc = "0.11"
+# Bonjour: finds openDJ's OSC service on the network (src/osc.rs).
+mdns-sd = "0.21"
+rusty_link = { version = "0.4.9", optional = true }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Unpacks the MilkDrop community pack (src/milk_pack.rs).
+zip = { version = "2", default-features = false, features = ["deflate"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[target.'cfg(windows)'.dependencies]
+# Spout output (the Windows counterpart of Syphon): publishes the composition as a shared
+# GPU texture for other apps — in the fork, for openDJ's output window. `dx` only: the
+# sender owns a D3D11 device and takes CPU images (staging copy) for now.
+spout2-rs = { version = "0.1.1", default-features = false, features = ["dx"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Syphon output publishes wgpu's Metal textures; same versions as syphon-core and wgpu-hal use.
+syphon-core = { version = "0.4", optional = true }
+objc2 = { version = "0.6", optional = true }
+objc2-metal = { version = "0.3", optional = true, default-features = false, features = ["std", "MTLCommandQueue", "MTLCommandBuffer"] }
+# The cursor position during a file drag from the Finder (src/finder_drop.rs).
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"] }
+
+[build-dependencies]
+slint-build = "1.18"
