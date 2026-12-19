@@ -49,6 +49,8 @@ enum Fix {
     LinkVersions,
     /// Opens the review table with what the clean-up rules would change.
     CleanUp,
+    /// Opens the review table with each wrongly encoded field's corrected text.
+    FixEncoding,
     /// Looks online for covers and embeds the largest.
     FindCovers,
     /// Looks tracks up online and opens the review table with what was
@@ -79,6 +81,7 @@ impl Fix {
             Fix::KeepBest => "Keep the best copies",
             Fix::LinkVersions => "Link as versions",
             Fix::CleanUp => "Clean up…",
+            Fix::FixEncoding => "Fix encoding…",
             Fix::FindCovers => "Find covers",
             Fix::LookUp => "Look up online",
             Fix::SameAlbum => "Use one album tag…",
@@ -110,6 +113,7 @@ fn fixes(check: Check, stages: bool) -> Vec<Fix> {
         Check::Long => vec![Fix::TagMix],
         Check::Duplicate => Vec::new(),
         Check::Junk => vec![Fix::CleanUp, Fix::LookUp],
+        Check::WrongEncoding => vec![Fix::FixEncoding],
         Check::NoCover => vec![Fix::FindCovers],
         Check::AlbumTags => vec![Fix::SameAlbum],
         Check::NoRating | Check::LowBitrate | Check::Reencoded => Vec::new(),
@@ -379,6 +383,18 @@ fn steps(check: Check) -> Vec<(Step, &'static str, &'static str)> {
                 "Fix or ignore what the rules don't know.",
             ),
         ],
+        Check::WrongEncoding => vec![
+            (
+                Fix(self::Fix::FixEncoding),
+                "Fix the encoding…",
+                "See every field's current and corrected text in a table before it's made.",
+            ),
+            (
+                Review,
+                "Check each",
+                "Ignore the ones that are already fine.",
+            ),
+        ],
         Check::MissingInfo => vec![
             (
                 Fix(self::Fix::FillFromName),
@@ -633,8 +649,19 @@ impl Browser {
                 let Some(&fix) = b.offered(check).get(action.max(0) as usize) else {
                     return;
                 };
-                let indices = b.picked_rows(first, last);
-                b.fix(fix, &indices);
+                // Fix encoding runs on the picked tracks only: the
+                // page button passes -1/-1, which would otherwise mean
+                // every row; the context menu's range is already picks.
+                let indices = if matches!(fix, Fix::FixEncoding) && first < 0 {
+                    b.health_selected_tracks()
+                } else {
+                    b.picked_rows(first, last)
+                };
+                if matches!(fix, Fix::FixEncoding) && indices.is_empty() {
+                    b.health_status = "Select a track first.".into();
+                } else {
+                    b.fix(fix, &indices);
+                }
             })
         });
         let w = with.clone();
@@ -999,6 +1026,21 @@ impl Browser {
                     .map(|a| format!("Album: {a}"))
                     .unwrap_or_default(),
             ),
+            Check::WrongEncoding => {
+                let parts: Vec<String> = [
+                    ("Artist", t.artist.as_str()),
+                    ("Title", t.title.as_str()),
+                    ("Album", t.album.as_str()),
+                    ("Genre", t.genre.as_str()),
+                    ("Comment", t.info.comment.as_str()),
+                ]
+                .iter()
+                .filter_map(|(label, old)| {
+                    health::mojibake_suggestion(old).map(|new| format!("{label}: {old} → {new}"))
+                })
+                .collect();
+                ("Wrong encoding".into(), parts.join("; "))
+            }
             Check::NoCover => s("No cover", "Look online for one"),
             Check::NotAnalyzed => s("No tempo or key", "Analyze"),
             Check::NoRating => s("No stars", "Rate it"),
@@ -1549,6 +1591,14 @@ impl Browser {
             return self.rows.iter().copied().flatten().collect();
         }
         self.chosen_tracks(first as usize, last.max(first) as usize)
+    }
+
+    /// The tracks picked in the list (one clicked track, or several when
+    /// the user picked them), for fixes that must not run on every row.
+    pub(super) fn health_selected_tracks(&self) -> Vec<usize> {
+        let mut tracks: Vec<usize> = self.picked_tracks().into_iter().collect();
+        tracks.sort_unstable();
+        tracks
     }
 
     /// Works out the checks' facts from the library as it is now, and looks
@@ -2226,8 +2276,18 @@ impl Browser {
             Step::Sure => self.fix_sure(check),
             Step::Review => self.review_key("start"),
             Step::Fix(f) => {
-                let all = self.picked_rows(-1, -1);
-                self.fix(f, &all);
+                // Fix encoding only touches the picked tracks, never
+                // every flagged track at once.
+                let indices = if matches!(f, Fix::FixEncoding) {
+                    self.health_selected_tracks()
+                } else {
+                    self.picked_rows(-1, -1)
+                };
+                if matches!(f, Fix::FixEncoding) && indices.is_empty() {
+                    self.health_status = "Select a track first.".into();
+                } else {
+                    self.fix(f, &indices);
+                }
             }
         }
     }
@@ -2454,6 +2514,7 @@ impl Browser {
             }
             Fix::LinkVersions => self.link_versions(indices),
             Fix::CleanUp => self.open_cleanup(indices),
+            Fix::FixEncoding => self.review_encoding(indices),
             Fix::FindCovers => self.batch_covers(indices),
             Fix::LookUp => self.batch_lookup(indices),
             Fix::SameAlbum => self.review_album_tags(indices),

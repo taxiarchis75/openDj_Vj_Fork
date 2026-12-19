@@ -121,10 +121,12 @@ pub enum Check {
     Junk,
     /// Tracks in one album's folder that don't share its album tag.
     AlbumTags,
+    /// Text stored in the wrong encoding, so it reads as gibberish.
+    WrongEncoding,
 }
 
 impl Check {
-    pub const ALL: [Check; 14] = [
+    pub const ALL: [Check; 15] = [
         Check::NotMusic,
         Check::Stray,
         Check::Outside,
@@ -135,6 +137,7 @@ impl Check {
         Check::Reencoded,
         Check::Junk,
         Check::AlbumTags,
+        Check::WrongEncoding,
         Check::NoCover,
         Check::NoRating,
         Check::Missing,
@@ -158,6 +161,7 @@ impl Check {
             Check::Duplicate => "duplicate",
             Check::Junk => "junk",
             Check::AlbumTags => "albumtags",
+            Check::WrongEncoding => "wrongencoding",
         }
     }
 
@@ -178,6 +182,7 @@ impl Check {
             "duplicate" | "dupe" | "duplicates" => Check::Duplicate,
             "junk" | "messy" | "cleanup" => Check::Junk,
             "albumtags" | "albumtag" => Check::AlbumTags,
+            "wrongencoding" | "badencoding" | "mojibake" | "encoding" => Check::WrongEncoding,
             _ => return None,
         })
     }
@@ -199,6 +204,7 @@ impl Check {
             Check::Duplicate => "Duplicates",
             Check::Junk => "Junk in names",
             Check::AlbumTags => "Album tags differ",
+            Check::WrongEncoding => "Wrong encoding",
         }
     }
 
@@ -225,6 +231,7 @@ impl Check {
                 "Track numbers, web sites, \"(Official Video)\", underscores, or a remix or guest in the title."
             }
             Check::AlbumTags => "Tracks in one album's folder without the same album tag.",
+            Check::WrongEncoding => "Text stored in the wrong encoding, so Greek (or other) letters show as gibberish.",
         }
     }
 
@@ -241,7 +248,11 @@ impl Check {
             Check::Missing | Check::LowBitrate | Check::Reencoded => Area::Files,
             Check::NotMusic | Check::Stray | Check::Outside | Check::Long => Area::Location,
             Check::Duplicate => Area::Duplicates,
-            Check::MissingInfo | Check::Junk | Check::AlbumTags | Check::NoCover => Area::Metadata,
+            Check::MissingInfo
+            | Check::Junk
+            | Check::AlbumTags
+            | Check::NoCover
+            | Check::WrongEncoding => Area::Metadata,
             Check::NotAnalyzed | Check::NoRating => Area::Prep,
         }
     }
@@ -305,6 +316,7 @@ impl Area {
             Check::MissingInfo,
             Check::NoCover,
             Check::AlbumTags,
+            Check::WrongEncoding,
             Check::NotAnalyzed,
             Check::NoRating,
         ];
@@ -338,6 +350,134 @@ fn is_lossless(t: &Track, kbps: u32) -> bool {
 
 /// Whether a track looks like it isn't music, from where it is and its tags
 /// alone (chapters are found across tracks, in [`Facts::new`]).
+/// The bytes a mojibake string was read as (Windows-1252/latin1), if
+/// every character round-trips to one byte.
+fn cp1252_bytes(text: &str) -> Option<Vec<u8>> {
+    text.chars()
+        .map(|c| {
+            if (c as u32) < 256 {
+                Some(c as u8)
+            } else {
+                match c {
+                    '\u{20AC}' => Some(0x80),
+                    '\u{201A}' => Some(0x82),
+                    '\u{0192}' => Some(0x83),
+                    '\u{201E}' => Some(0x84),
+                    '\u{2026}' => Some(0x85),
+                    '\u{2020}' => Some(0x86),
+                    '\u{2021}' => Some(0x87),
+                    '\u{02C6}' => Some(0x88),
+                    '\u{2030}' => Some(0x89),
+                    '\u{0160}' => Some(0x8A),
+                    '\u{2039}' => Some(0x8B),
+                    '\u{0152}' => Some(0x8C),
+                    '\u{017D}' => Some(0x8E),
+                    '\u{2018}' => Some(0x91),
+                    '\u{2019}' => Some(0x92),
+                    '\u{201C}' => Some(0x93),
+                    '\u{201D}' => Some(0x94),
+                    '\u{2022}' => Some(0x95),
+                    '\u{2013}' => Some(0x96),
+                    '\u{2014}' => Some(0x97),
+                    '\u{02DC}' => Some(0x98),
+                    '\u{2122}' => Some(0x99),
+                    '\u{0161}' => Some(0x9A),
+                    '\u{203A}' => Some(0x9B),
+                    '\u{0153}' => Some(0x9C),
+                    '\u{017E}' => Some(0x9E),
+                    '\u{0178}' => Some(0x9F),
+                    _ => None,
+                }
+            }
+        })
+        .collect()
+}
+
+/// Decodes bytes as windows-1253 (the Greek code page) for the ranges
+/// that matter here; anything else falls back to latin1.
+fn decode_cp1253(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&b| match b {
+            0x00..=0x7F => b as char,
+            0xC1..=0xD8 => char::from_u32(0x0391 + (b - 0xC1) as u32).unwrap_or('?'),
+            0xD9 => '\u{03AA}',
+            0xDA => '\u{03AB}',
+            0xDC => '\u{03AC}',
+            0xDD => '\u{03AD}',
+            0xDE => '\u{03AE}',
+            0xDF => '\u{03AF}',
+            0xE1..=0xF1 => char::from_u32(0x03B1 + (b - 0xE1) as u32).unwrap_or('?'),
+            0xF2 => '\u{03C3}',
+            0xF3 => '\u{03C2}',
+            0xF4..=0xF9 => char::from_u32(0x03C4 + (b - 0xF4) as u32).unwrap_or('?'),
+            0xFA => '\u{03CB}',
+            0xFB => '\u{03B0}',
+            _ => b as char,
+        })
+        .collect()
+}
+
+/// Scores a candidate correction: mostly Greek letters, nothing
+/// unprintable. `None` when it doesn't look like decoded text.
+fn greek_score(s: &str) -> Option<usize> {
+    if s.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    let alpha = s.chars().filter(|c| c.is_alphabetic()).count();
+    let greek = s
+        .chars()
+        .filter(|c| ('\u{0370}'..='\u{03FF}').contains(c))
+        .count();
+    if greek >= 2 && alpha > 0 && greek * 10 >= alpha * 6 {
+        Some(greek)
+    } else {
+        None
+    }
+}
+
+/// Lowercases everything, then capitalizes the first letter of each
+/// word, so corrected text reads tidily whatever case it came in.
+pub fn title_case_tidy(s: &str) -> String {
+    let lower = s.to_lowercase();
+    let mut out = String::with_capacity(lower.len());
+    let mut word_start = true;
+    for c in lower.chars() {
+        if c.is_whitespace() {
+            word_start = true;
+            out.push(c);
+        } else if word_start && c.is_alphabetic() {
+            out.extend(c.to_uppercase());
+            word_start = false;
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The corrected reading of a text stored in the wrong encoding, if
+/// one of the usual mojibake reversals gives plausible Greek text:
+/// windows-1253 bytes read as latin1, or UTF-8 bytes read as latin1.
+/// The suggestion is tidied to title case.
+pub fn mojibake_suggestion(text: &str) -> Option<String> {
+    if !text.chars().any(|c| c.is_alphabetic()) {
+        return None;
+    }
+    let bytes = cp1252_bytes(text)?;
+    let mut candidates = vec![decode_cp1253(&bytes)];
+    if let Ok(utf8) = String::from_utf8(bytes) {
+        candidates.push(utf8);
+    }
+    let best = candidates
+        .into_iter()
+        .filter(|c| c.as_str() != text)
+        .filter_map(|c| greek_score(&c).map(|score| (score, c)))
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, c)| c)?;
+    Some(title_case_tidy(&best))
+}
+
 pub fn looks_like_not_music(t: &Track) -> bool {
     let genre = t.genre.trim().to_lowercase();
     if [
@@ -593,6 +733,15 @@ impl Facts {
             Check::Duplicate => duplicates.contains(&t.id),
             Check::Junk => !cleanup::changes(t, &self.rules).is_empty(),
             Check::AlbumTags => self.album_tags.contains_key(&t.id),
+            Check::WrongEncoding => [
+                t.artist.as_str(),
+                t.title.as_str(),
+                t.album.as_str(),
+                t.genre.as_str(),
+                t.info.comment.as_str(),
+            ]
+            .iter()
+            .any(|f| mojibake_suggestion(f).is_some()),
         }
     }
 

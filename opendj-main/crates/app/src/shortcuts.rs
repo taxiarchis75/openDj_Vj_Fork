@@ -66,6 +66,16 @@ pub const DEFAULTS: &[Shortcut] = &[
         key: "alt+shift+right",
         script: "deck 2 eject",
     },
+    // Auto-crossfade: glide to the other deck and stop the one left, over
+    // the Crossfade time setting (Settings › Controllers › Keyboard).
+    Shortcut {
+        key: "cmd+shift+left",
+        script: "crossfade 0",
+    },
+    Shortcut {
+        key: "cmd+shift+right",
+        script: "crossfade 100",
+    },
 ];
 
 /// Modifiers in the order keys are written.
@@ -524,6 +534,25 @@ impl Host for AppHost<'_> {
                 }
                 self.browser
                     .add_rows_to_sidelist(first as usize, last.max(first) as usize);
+                Ok(())
+            }
+            "crossfade" => {
+                // `crossfade 100 4`: glide the crossfader to a deck (0 is
+                // the left deck, 100 the right) over the seconds given —
+                // or the Keyboard page's Crossfade time when none are
+                // written. The deck left behind stops when the glide
+                // lands (see Browser::step_xfade_glide).
+                let pct = call.args[0].number().clamp(0.0, 100.0);
+                let mut secs = call.args[1].number();
+                if secs.is_nan() {
+                    secs = settings::number("keyboard_xfade_secs", 4.0);
+                }
+                let secs = secs.clamp(0.1, 30.0);
+                let handle = self
+                    .registry
+                    .get("[Master]", "crossfader")
+                    .ok_or_else(|| Error::new("No crossfader"))?;
+                self.browser.start_xfade_glide(handle, pct / 100.0, secs);
                 Ok(())
             }
             other => Err(Error::new(format!("'{other}' isn't available here"))),

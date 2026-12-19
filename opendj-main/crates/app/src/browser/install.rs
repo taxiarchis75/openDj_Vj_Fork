@@ -234,6 +234,7 @@ impl Browser {
             removed: 0,
             quarantined: 0,
             cleanup: Default::default(),
+            xfade_glide: None,
         }));
         b.borrow_mut().set_library(library);
         b.borrow_mut().resume_session();

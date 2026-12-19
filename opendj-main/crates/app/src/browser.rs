@@ -599,6 +599,17 @@ struct CueWatch {
     recorded: bool,
 }
 
+/// A crossfader glide in flight (the script `crossfade` verb): moved
+/// each frame by `Browser::step_xfade_glide`; the deck left behind
+/// (`stop_deck`, 0-based) stops when the glide lands.
+pub struct XfadeGlide {
+    handle: ControlHandle,
+    target: f64,
+    rate: f64,
+    set: f64,
+    stop_deck: usize,
+}
+
 pub struct Browser {
     app: slint::Weak<AppWindow>,
     /// Sites whose tracks an add-on source plays (see
@@ -912,6 +923,8 @@ pub struct Browser {
     quarantined: usize,
     /// The clean-up's review table, genres page and cover batch.
     cleanup: cleanup::CleanupState,
+    /// A crossfade glide in progress (script `crossfade`, Ctrl+Shift+arrows).
+    xfade_glide: Option<XfadeGlide>,
 }
 
 /// The Files source: the folder listed and the thread reading it.

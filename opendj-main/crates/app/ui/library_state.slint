@@ -598,6 +598,7 @@ export global LibraryEdit {
     callback play-album-folder(index: int);
     // Analyses the rows `first` to `last` again, in the background.
     callback analyze(first: int, last: int);
+    callback move-to-folder(first: int, last: int);
     // Gives the tracks a grid mode (Auto 0, Fixed 1, Flexible 2) and fits
     // their grids again in it.
     callback set-grid-mode(first: int, last: int, mode: int);
@@ -619,6 +620,9 @@ export global LibraryEdit {
     // Saves the list, folder, history session, album or mixed set at a
     // sidebar row as M3U8 files; asks where first.
     callback export-m3u(row: int);
+    // Copies the crate at a sidebar row's track files to a folder the DJ
+    // picks (for a USB stick/mp3 player); asks where first.
+    callback export-crate(row: int);
     // Opens the recording made during the history session at a row of the
     // tree in openDJ Studio.
     callback open-session-in-studio(row: int);

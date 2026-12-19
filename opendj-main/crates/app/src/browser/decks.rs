@@ -45,6 +45,62 @@ impl Browser {
         true
     }
 
+    /// Starts a glide of the crossfader to `target` (0 = left deck,
+    /// 1 = right deck) over `secs` seconds; the deck left behind stops
+    /// when the glide lands. Moving the crossfader by hand cancels it.
+    pub fn start_xfade_glide(
+        &mut self,
+        handle: opendj_control::ControlHandle,
+        target: f64,
+        secs: f64,
+    ) {
+        let now = handle.get();
+        // Callers pass 0..1 (left..right); the crossfader control runs
+        // -1..1, so 0 must land on the LEFT deck, not the middle.
+        let target = target.clamp(0.0, 1.0) * 2.0 - 1.0;
+        // The deck being faded to starts now (so the blend is heard),
+        // and the handle is locked so the fader widget can't fight the
+        // glide (only `force` moves a locked handle).
+        let incoming = if target >= 0.0 { 1 } else { 0 };
+        self.play[incoming].set_bool(true);
+        handle.lock(true);
+        self.xfade_glide = Some(XfadeGlide {
+            handle,
+            target,
+            rate: (target - now).abs() / secs.max(0.01),
+            set: now,
+            stop_deck: 1 - incoming,
+        });
+    }
+
+    /// Moves a running crossfader glide on by `dt` seconds (see
+    /// `start_xfade_glide`); a hand move cancels it, like Automix.
+    pub(crate) fn step_xfade_glide(&mut self, dt: f64) {
+        let Some(mut g) = self.xfade_glide.take() else {
+            return;
+        };
+        let x = g.handle.get();
+        if (x - g.set).abs() > 0.02 {
+            g.handle.lock(false);
+            return;
+        }
+        let step = g.rate * dt.max(0.0);
+        let next = if (g.target - x).abs() <= step {
+            g.target
+        } else {
+            x + step * (g.target - x).signum()
+        };
+        g.handle.force(next);
+        g.set = g.handle.get();
+        if next == g.target {
+            self.play[g.stop_deck].set_bool(false);
+            self.play[1 - g.stop_deck].set_bool(true);
+            g.handle.lock(false);
+        } else {
+            self.xfade_glide = Some(g);
+        }
+    }
+
     /// Switches the sidebar between the library tree and the history.
     pub(super) fn show_history(&mut self, on: bool) {
         if on == self.history_tab {

@@ -650,6 +650,13 @@ export component FolderTree inherits Rectangle {
                 text: menu-kind == 1 ? "Delete Folder…" : menu-kind == 17 ? "Delete Crate…" : "Delete Playlist…";
                 text-color: Theme.c-ff6b5e;
                 clicked => {
+                    // Capture everything the confirmation needs first: once
+                    // the menu closes, this line (and what it reaches) is
+                    // freed, so showing the popup after close() silently
+                    // does nothing and nothing gets deleted.
+                    delete-index = menu-index;
+                    delete-name = menu-name;
+                    delete-kind = menu-kind;
                     delete-detail = LibraryEdit.delete-detail(menu-index);
                     delete-popup.show();
                     folder-menu.close();
@@ -659,8 +666,12 @@ export component FolderTree inherits Rectangle {
     }
 
     // Asks before a list or folder is deleted, saying what goes with it.
+    // Captured from the menu line that opened it, before the menu closed.
     property <string> delete-detail;
-    property <string> delete-what: menu-kind == 1 ? "Folder" : menu-kind == 17 ? "Crate" : "Playlist";
+    property <string> delete-name;
+    property <int> delete-index: -1;
+    property <int> delete-kind: -1;
+    property <string> delete-what: delete-kind == 1 ? "Folder" : delete-kind == 17 ? "Crate" : "Playlist";
     delete-popup := PopupWindow {
         x: 8px;
         y: max(8px, menu-y - 60px);
@@ -678,7 +689,7 @@ export component FolderTree inherits Rectangle {
             padding: 16px;
             spacing: 10px;
             Text {
-                text: "Delete \"" + menu-name + "\"?";
+                text: "Delete \"" + delete-name + "\"?";
                 color: Theme.text;
                 font-size: 15px;
                 font-weight: 700;
@@ -698,7 +709,7 @@ export component FolderTree inherits Rectangle {
                 dta := TouchArea {
                     mouse-cursor: pointer;
                     clicked => {
-                        LibraryEdit.delete(menu-index);
+                        LibraryEdit.delete(delete-index);
                         delete-popup.close();
                     }
                 }

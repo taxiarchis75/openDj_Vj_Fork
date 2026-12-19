@@ -369,6 +369,24 @@ pub static VERBS: &[Verb] = &[
         "Turn the crossfader on or off; off, every deck plays as if set to thru",
     ),
     def(
+        "crossfade",
+        App,
+        TakesDeck::No,
+        &[
+            ArgSpec {
+                name: "crossfader position, 0 (left deck) to 100 (right deck)",
+                kind: ArgKind::Number { min: 0.0, max: 100.0 },
+                default: None,
+            },
+            ArgSpec {
+                name: "seconds (blank = the Crossfade time setting)",
+                kind: ArgKind::Number { min: 0.1, max: 30.0 },
+                default: Some(f64::NAN),
+            },
+        ],
+        "Glide the crossfader to a position over the given seconds, stopping the deck you left",
+    ),
+    def(
         "rating",
         App,
         Optional,

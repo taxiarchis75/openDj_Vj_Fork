@@ -922,6 +922,16 @@ export component TrackMenu inherits PopupWindow {
                     root.close();
                 }
             }
+            MenuLine {
+                icon: "forward";
+                text: count > 1 ? "Move " + count + " Tracks to Folder…" : "Move to Folder…";
+                entered => { panel = 0; }
+                clicked => {
+                    LibraryEdit.move-to-folder(track-row, track-last);
+                    root.close();
+                }
+            }
+            MenuSeparator {}
             if streamed && one: MenuLine {
                 icon: "link";
                 text: "Change Match…";

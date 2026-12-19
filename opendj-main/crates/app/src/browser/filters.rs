@@ -69,6 +69,8 @@ pub enum Kind {
     Scope,
     /// The prep stages: Inbox, In Prep, Play Ready, none.
     Stage,
+    /// File type by extension: audio or video.
+    Type,
 }
 
 /// A field the bar can filter on.
@@ -102,6 +104,7 @@ pub fn fields(names: &FieldNames) -> Vec<Field> {
     }
     out.extend([
         f("crate", "Crates", Kind::Crates),
+        f("type", "Type", Kind::Type),
         f("bpm", "BPM", Kind::Bpm),
         f("key", "Key", Kind::Key),
         f("rating", "Rating", Kind::Rating),
@@ -161,7 +164,7 @@ pub fn with_crates(mut pinned: Vec<String>) -> Vec<String> {
 pub fn section(field: &Field) -> i32 {
     match (field.kind, field.id.as_str()) {
         (Kind::Tags(_), _) => 1,
-        (_, "genre" | "crate" | "bpm" | "key" | "rating" | "color" | "stage") => 0,
+        (_, "genre" | "crate" | "bpm" | "key" | "rating" | "color" | "stage" | "type") => 0,
         _ => 2,
     }
 }
@@ -192,7 +195,8 @@ pub fn ops(kind: Kind) -> &'static [&'static str] {
         | Kind::Key
         | Kind::Color
         | Kind::Year
-        | Kind::Stage => &["Any of", "None of"],
+        | Kind::Stage
+        | Kind::Type => &["Any of", "None of"],
         Kind::Added => &["In the last", "Not in the last"],
         _ => &[],
     }
@@ -1679,13 +1683,23 @@ pub fn choices<'a>(
             count(&mut list, &|t, c| stage_term(&t.info.stage) == c.term);
             list
         }
+        Kind::Type => {
+            let mut list = vec![
+                choice("Audio".to_string(), "type:audio".to_string()),
+                choice("Video".to_string(), "type:video".to_string()),
+            ];
+            count(&mut list, &|t, c| {
+                opendj_library::query::track_is_video(t) == (c.term == "type:video")
+            });
+            list
+        }
         Kind::Bpm | Kind::Rating | Kind::Played => Vec::new(),
     };
     // Rarely used values stay out of short lists' way, but a picked one is
     // always there to unpick.
     let fixed = matches!(
         field.kind,
-        Kind::Color | Kind::Added | Kind::Scope | Kind::Stage
+        Kind::Color | Kind::Added | Kind::Scope | Kind::Stage | Kind::Type
     );
     out.retain(|c| fixed || c.count > 0 || filters.is_picked(&field.id, &c.term));
     if let Some(picked) = filters.picked.get(&field.id) {

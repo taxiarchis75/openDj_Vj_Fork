@@ -552,6 +552,9 @@ export component TrackList inherits Rectangle {
 
     // Text in the search box; the filter button lights while there is some.
     property <string> search-text <=> StoreUi.search-text;
+    // Rows of the suggestions list the pointer is over: while any, the
+    // list stays up even though the press took the keys from the field.
+    property <int> suggest-hover-count;
     // The row the track menu was opened on, and where.
     property <int> menu-row;
     property <int> menu-last;
@@ -1496,11 +1499,14 @@ export component TrackList inherits Rectangle {
     }
 
     // Values of any field that match what's typed, to add as filters.
-    // Shown while there's text, not only with focus, so a click on
-    // a value lands before the field lets go of the keys. It sits here,
-    // after the list, so it paints over the column headers and rows
-    // (z only orders siblings, and inside the top row it was covered).
-    if search-text != "" && FilterUi.suggestions.length > 0: Rectangle {
+    // Up while the field has the keys, or while the pointer is over the
+    // list itself: a press on a value takes the keys from the field
+    // before the click lands, so focus alone would drop it mid-click.
+    // Any other click moves the keys away and takes the list with it,
+    // and clearing the text takes it too. It sits here, after the list,
+    // so it paints over the column headers and rows (z only orders
+    // siblings, and inside the top row it was covered).
+    if search-text != "" && FilterUi.suggestions.length > 0 && (search-edit.has-focus || suggest-hover-count > 0): Rectangle {
         x: search-row.x + search-row.search-x;
         y: search-row.y + search-row.height + 4px;
         width: max(search-row.search-w, 280px);
@@ -1523,6 +1529,7 @@ export component TrackList inherits Rectangle {
                 search-text = "";
                 search("");
             }
+            hover-changed(on) => { root.suggest-hover-count += on ? 1 : -1; }
         }
     }
 

@@ -617,6 +617,7 @@ impl Browser {
                 && matches!(self.tree, COLLECTION | ALBUMS | MIXED_SETS);
             crate::app_menu::set_exports(crate::app_menu::Exports {
                 m3u: analysable || (self.tree == COLLECTION && kind == KIND_HISTORY),
+                crate_files: kind == KIND_CRATE,
                 usb: analysable,
                 spotify: self.tree == COLLECTION
                     && STREAMING_ENABLED

@@ -256,6 +256,8 @@ enum Test {
     /// `in:parent`: matches every track; the folder's tracks are picked
     /// before the search runs.
     InParent,
+    /// `type:video` / `type:audio`: the track's media type by file extension.
+    MediaType(bool),
     /// Terms in brackets, a search of their own.
     Group(Query),
     /// A term that can't be understood matches nothing, so a typo shows an
@@ -596,6 +598,19 @@ fn parse_term(word: &str) -> Option<Term> {
     Some(Term { negated, test })
 }
 
+/// A track counts as video when its source file has a video extension.
+pub fn track_is_video(t: &Track) -> bool {
+    match &t.source {
+        Source::File(p) => p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            [
+                "mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "mpg", "mpeg", "m2v", "ts",
+            ]
+            .contains(&e.to_ascii_lowercase().as_str())
+        }),
+        _ => false,
+    }
+}
+
 fn parse_test(word: &str) -> Option<Test> {
     if word.eq_ignore_ascii_case("~deck") {
         return Some(Test::MixesWithDeck);
@@ -605,6 +620,15 @@ fn parse_test(word: &str) -> Option<Test> {
         return (!text.is_empty()).then_some(Test::Anywhere(text));
     };
     let name = name.to_ascii_lowercase();
+    if name == "type" {
+        let v = unquote(value).to_ascii_lowercase();
+        return match v.trim() {
+            "video" => Some(Test::MediaType(true)),
+            "audio" => Some(Test::MediaType(false)),
+            "" => None,
+            _ => Some(Test::Never),
+        };
+    }
     let text_field = match name.as_str() {
         "artist" => Some(TextField::Artist),
         "title" => Some(TextField::Title),
@@ -897,6 +921,7 @@ impl Term {
         };
         let key = || Key::parse(&t.key);
         match &self.test {
+            Test::MediaType(video) => track_is_video(t) == *video,
             Test::Anywhere(s) => [
                 &text.artist,
                 &text.title,
@@ -1036,9 +1061,11 @@ fn member(names: Option<&Vec<String>>, want: &Option<(String, bool)>) -> bool {
 
 /// Text as a search compares it: lowercase, without accents ("Ólafur
 /// Arnalds" is "olafur arnalds"), without punctuation ("AC/DC" is "acdc",
-/// "Don't" is "dont", a leading `#` goes), and with the words DJs write
-/// several ways made one: "&" is "and", "ft", "ft." and "featuring" are
-/// "feat". Words are kept apart by single spaces.
+/// "Don't" is "dont", a leading `#` goes), Greek letters as the Latin
+/// they are written with ("Βανδη" is "vandi"; see `greeklish` below), and
+/// with the words DJs write several ways made one: "&" is "and", "ft",
+/// "ft." and "featuring" are "feat". Words are kept apart by single
+/// spaces.
 pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for word in s.split_whitespace() {
@@ -1048,6 +1075,7 @@ pub fn fold(s: &str) -> String {
             .flat_map(Unaccented::new)
             .filter(|c| c.is_alphanumeric() || *c == '&')
             .collect();
+        let word = greeklish(&word);
         let word = match word.as_str() {
             "&" => "and",
             "ft" | "featuring" => "feat",
@@ -1062,6 +1090,176 @@ pub fn fold(s: &str) -> String {
         out.push_str(word);
     }
     out
+}
+
+/// A Greek word as a search writes it in Latin letters, and a Latin word
+/// the same way, so the two spellings of a name are one word here:
+/// "Βανδη" and "Vandi" are both "vandi", "Μπάμπης" (μπ is b), "Παπαρίζου"
+/// (ου as u), "Χρήστος" (χ as x, as in "christos") all fold to the
+/// letters either spelling uses. Greek goes by sound: η, ι and υ are
+/// all i; ου, ει, οι, υι are the single sounds u, i, i, i; αυ, ευ and ηυ
+/// end in f before an unvoiced letter and v otherwise ("αυτό" is
+/// "afto", "Ευρώπη" is "evropi"). The Latin digraphs that spell those
+/// sounds ("ou", "ei", "oi", "mp", "nt", "gk", "ch", "ph", "ks", and y
+/// for υ) fold to the same letters, so a Greeklish query finds the
+/// Latin name and vice versa. Letters that are neither pass through.
+fn greeklish(word: &str) -> String {
+    let mut chars = word.chars().peekable();
+    let mut out = String::with_capacity(word.len());
+    while let Some(c) = chars.next() {
+        match c {
+            // Greek digraphs: one sound spelled with two letters.
+            'μ' if matches!(chars.peek(), Some('π')) => {
+                chars.next();
+                out.push('b');
+            }
+            'ν' if matches!(chars.peek(), Some('τ')) => {
+                chars.next();
+                out.push('d');
+            }
+            'γ' if matches!(chars.peek(), Some('κ' | 'γ')) => {
+                chars.next();
+                out.push('g');
+            }
+            'ο' if matches!(chars.peek(), Some('υ')) => {
+                chars.next();
+                out.push('u');
+            }
+            'ε' if matches!(chars.peek(), Some('ι')) => {
+                chars.next();
+                out.push('i');
+            }
+            'ο' if matches!(chars.peek(), Some('ι')) => {
+                chars.next();
+                out.push('i');
+            }
+            'υ' if matches!(chars.peek(), Some('ι')) => {
+                chars.next();
+                out.push('i');
+            }
+            'τ' if matches!(chars.peek(), Some('σ')) => {
+                chars.next();
+                out.push_str("ts");
+            }
+            'τ' if matches!(chars.peek(), Some('ζ')) => {
+                chars.next();
+                out.push_str("tz");
+            }
+            'α' if matches!(chars.peek(), Some('υ')) => {
+                chars.next();
+                out.push_str(if followed_by_unvoiced(chars.peek()) {
+                    "af"
+                } else {
+                    "av"
+                });
+            }
+            'ε' if matches!(chars.peek(), Some('υ')) => {
+                chars.next();
+                out.push_str(if followed_by_unvoiced(chars.peek()) {
+                    "ef"
+                } else {
+                    "ev"
+                });
+            }
+            'η' if matches!(chars.peek(), Some('υ')) => {
+                chars.next();
+                out.push_str(if followed_by_unvoiced(chars.peek()) {
+                    "if"
+                } else {
+                    "iv"
+                });
+            }
+            // The same sounds in Latin letters, made one with the above.
+            'o' if matches!(chars.peek(), Some('u')) => {
+                chars.next();
+                out.push('u');
+            }
+            'o' if matches!(chars.peek(), Some('i')) => {
+                chars.next();
+                out.push('i');
+            }
+            'e' if matches!(chars.peek(), Some('i')) => {
+                chars.next();
+                out.push('i');
+            }
+            'm' if matches!(chars.peek(), Some('p')) => {
+                chars.next();
+                out.push('b');
+            }
+            'n' if matches!(chars.peek(), Some('t')) => {
+                chars.next();
+                out.push('d');
+            }
+            'g' if matches!(chars.peek(), Some('k')) => {
+                chars.next();
+                out.push('g');
+            }
+            'c' if matches!(chars.peek(), Some('h')) => {
+                chars.next();
+                out.push('x');
+            }
+            'p' if matches!(chars.peek(), Some('h')) => {
+                chars.next();
+                out.push('f');
+            }
+            'k' if matches!(chars.peek(), Some('s')) => {
+                chars.next();
+                out.push('x');
+            }
+            'y' => out.push('i'),
+            // Greek single letters, by sound.
+            'α' => out.push('a'),
+            'β' => out.push('v'),
+            'γ' => out.push('g'),
+            'δ' => out.push('d'),
+            'ε' => out.push('e'),
+            'ζ' => out.push('z'),
+            'η' | 'ι' | 'υ' => out.push('i'),
+            'θ' => out.push_str("th"),
+            'κ' => out.push('k'),
+            'λ' => out.push('l'),
+            'μ' => out.push('m'),
+            'ν' => out.push('n'),
+            'ξ' | 'χ' => out.push('x'),
+            'ο' => out.push('o'),
+            'π' => out.push('p'),
+            'ρ' => out.push('r'),
+            'σ' | 'ς' => out.push('s'),
+            'τ' => out.push('t'),
+            'φ' => out.push('f'),
+            'ψ' => out.push_str("ps"),
+            'ω' => out.push('o'),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Whether the letter after an αυ/ευ/ηυ is unvoiced, which is what
+/// decides whether it ends in f or in v.
+fn followed_by_unvoiced(next: Option<&char>) -> bool {
+    matches!(
+        next,
+        Some(
+            'θ' | 'ξ'
+                | 'π'
+                | 'κ'
+                | 'τ'
+                | 'φ'
+                | 'χ'
+                | 'σ'
+                | 'ς'
+                | 'ψ'
+                | 'p'
+                | 't'
+                | 'k'
+                | 'f'
+                | 's'
+                | 'x'
+                | 'h'
+                | 'c'
+        )
+    )
 }
 
 /// A lowercase letter without its accent, as one or two letters.
@@ -1120,6 +1318,14 @@ fn unaccent(c: char) -> char {
         'ŵ' => 'w',
         'ý' | 'ÿ' | 'ŷ' => 'y',
         'ź' | 'ż' | 'ž' => 'z',
+        // Accented Greek keeps its letter; greeklish spells it in Latin.
+        'ά' => 'α',
+        'έ' => 'ε',
+        'ή' => 'η',
+        'ί' | 'ϊ' | 'ΐ' => 'ι',
+        'ό' => 'ο',
+        'ύ' | 'ϋ' | 'ΰ' => 'υ',
+        'ώ' => 'ω',
         c => c,
     }
 }
@@ -1345,6 +1551,37 @@ mod tests {
         assert_eq!(Query::parse("abc -frahn").loosened(), None);
         assert_eq!(loose("frahn says").len(), 1);
         assert!(loose("frahn moodymann").is_empty());
+    }
+
+    #[test]
+    fn greeklish_matches_latin_names() {
+        let tracks = vec![
+            track(1, "Vandi", "Come", 120.0, "8A"),
+            track(2, "Μπάμπης Τσάκης", "Song", 120.0, "8A"),
+            track(3, "Paparizou", "Song", 120.0, "8A"),
+            track(4, "Ρέμος", "Song", 120.0, "8A"),
+            track(5, "Ντίνος", "Song", 120.0, "8A"),
+            track(6, "Antonis", "Song", 120.0, "8A"),
+            track(7, "Χρήστος", "Song", 120.0, "8A"),
+            track(8, "DJ", "Mykonos", 120.0, "8A"),
+            track(9, "Γκίκας", "Song", 120.0, "8A"),
+        ];
+        // Greek letters typed for a Latin name, and the other way round.
+        assert_eq!(find(&tracks, "Βανδη"), vec![1]);
+        assert_eq!(find(&tracks, "babis"), vec![2]);
+        assert_eq!(find(&tracks, "Μπαμπης"), vec![2]);
+        assert_eq!(find(&tracks, "tsakis"), vec![2]);
+        assert_eq!(find(&tracks, "Τσάκης"), vec![2]);
+        assert_eq!(find(&tracks, "Παπαρίζου"), vec![3]);
+        assert_eq!(find(&tracks, "paparizu"), vec![3]);
+        assert_eq!(find(&tracks, "remos"), vec![4]);
+        assert_eq!(find(&tracks, "ΡΕΜΟΣ"), vec![4]);
+        assert_eq!(find(&tracks, "dinos"), vec![5]);
+        assert_eq!(find(&tracks, "Αντώνης"), vec![6]);
+        assert_eq!(find(&tracks, "christos"), vec![7]);
+        assert_eq!(find(&tracks, "xristos"), vec![7]);
+        assert_eq!(find(&tracks, "Μύκονος"), vec![8]);
+        assert_eq!(find(&tracks, "gkikas"), vec![9]);
     }
 
     #[test]

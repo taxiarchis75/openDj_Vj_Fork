@@ -104,6 +104,7 @@ enum Review {
     FileNames,
     AlbumTags,
     FixNames,
+    Encoding,
 }
 
 impl Review {
@@ -114,6 +115,7 @@ impl Review {
             Review::FileNames => "From file names for",
             Review::AlbumTags => "Album tags for",
             Review::FixNames => "Fix names for",
+            Review::Encoding => "Fix encoding for",
         }
     }
 
@@ -125,6 +127,7 @@ impl Review {
             Review::FileNames => "file names",
             Review::AlbumTags => "album tags",
             Review::FixNames => "fix names",
+            Review::Encoding => "fix encoding",
         }
     }
 }
@@ -551,6 +554,42 @@ impl Browser {
         self.refresh_cleanup_ui();
         if self.cleanup.review.is_empty() {
             "Every album already shares one album tag.".into()
+        } else {
+            String::new()
+        }
+    }
+
+    /// Opens the review table with each wrongly encoded field of these
+    /// tracks (indices into `library`) given its corrected text.
+    pub(super) fn review_encoding(&mut self, indices: &[usize]) -> String {
+        self.cleanup.review = indices
+            .iter()
+            .flat_map(|&i| {
+                let t = &self.library[i];
+                [
+                    Field::Artist,
+                    Field::Title,
+                    Field::Album,
+                    Field::Genre,
+                    Field::Comment,
+                ]
+                .into_iter()
+                .filter_map(move |field| {
+                    let old = field.get(t).to_string();
+                    let new = opendj_library::health::mojibake_suggestion(&old)?;
+                    Some(Pending {
+                        index: i,
+                        change: Change { field, old, new },
+                        on: true,
+                        note: "".into(),
+                    })
+                })
+            })
+            .collect();
+        self.cleanup.kind = Review::Encoding;
+        self.refresh_cleanup_ui();
+        if self.cleanup.review.is_empty() {
+            "No wrongly encoded text found.".into()
         } else {
             String::new()
         }

@@ -318,6 +318,7 @@ impl Remote {
         dt: f64,
     ) {
         self.step_fade(dt);
+        browser.step_xfade_glide(dt);
         self.step_timer(automix);
         let Some(server) = &self.server else {
             return;

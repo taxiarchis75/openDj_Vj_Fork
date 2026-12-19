@@ -23,6 +23,7 @@ pub enum Action {
     Undo,
     Find,
     ExportM3u,
+    ExportCrateTracks,
     ExportUsb,
     ExportSpotify,
     ExportRekordboxXml,
@@ -109,7 +110,7 @@ const EXIT_FULL_SCREEN: &str = "Exit Full Screen";
 const USER_GUIDE: &str = "https://opendj.app/docs";
 
 impl Action {
-    const ALL: [Action; 44] = [
+    const ALL: [Action; 45] = [
         Action::Settings,
         Action::Quit,
         Action::Undo,
@@ -155,6 +156,7 @@ impl Action {
         Action::SaveSession,
         Action::SaveSessionAs,
         Action::About,
+        Action::ExportCrateTracks,
     ];
 
     /// Its number, as the ☰ menu and the macOS menu items carry it.
@@ -287,6 +289,11 @@ pub const MENUS: &[Menu] = &[
                     Entry::Item {
                         action: Action::ExportM3u,
                         title: "M3U8…",
+                        key: None,
+                    },
+                    Entry::Item {
+                        action: Action::ExportCrateTracks,
+                        title: "Tracks to Folder…",
                         key: None,
                     },
                     Entry::Item {
@@ -717,6 +724,9 @@ pub fn run(app: &AppWindow, action: Action) {
         Action::ExportM3u => app
             .global::<LibraryEdit>()
             .invoke_export_m3u(app.get_current_folder()),
+        Action::ExportCrateTracks => app
+            .global::<LibraryEdit>()
+            .invoke_export_crate(app.get_current_folder()),
         Action::ExportUsb => app
             .global::<LibraryEdit>()
             .invoke_export_usb(app.get_current_folder()),
@@ -892,6 +902,7 @@ pub fn set_undo_text(text: &str) {
 /// What File › Export can do for the list or source the library shows.
 pub struct Exports {
     pub m3u: bool,
+    pub crate_files: bool,
     pub usb: bool,
     pub spotify: bool,
     pub mixcloud: bool,
@@ -903,10 +914,11 @@ pub struct Exports {
 /// Greys File › Export's items out or back in.
 pub fn set_exports(e: Exports) {
     thread_local! {
-        static LAST: std::cell::Cell<Option<[bool; 7]>> = const { std::cell::Cell::new(None) };
+        static LAST: std::cell::Cell<Option<[bool; 8]>> = const { std::cell::Cell::new(None) };
     }
     let now = [
         e.m3u,
+        e.crate_files,
         e.usb,
         e.spotify,
         e.mixcloud,
@@ -918,6 +930,7 @@ pub fn set_exports(e: Exports) {
         return;
     }
     set_item(Action::ExportM3u, None, e.m3u);
+    set_item(Action::ExportCrateTracks, None, e.crate_files);
     set_item(Action::ExportUsb, None, e.usb);
     set_item(Action::ExportSpotify, None, e.spotify);
     set_item(Action::ExportMixcloud, None, e.mixcloud);

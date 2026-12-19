@@ -92,6 +92,25 @@ impl Prefs {
                 ),
             )
         });
+        {
+            let levels = [1.0f64, 2.0, 4.0, 8.0, 16.0];
+            let secs = settings::number("keyboard_xfade_secs", 4.0);
+            let chosen = levels
+                .iter()
+                .position(|l| (*l - secs).abs() < 0.01)
+                .map(|i| i as i32)
+                .unwrap_or(2);
+            items.push(PrefItem {
+                choices: strings(&["1s", "2s", "4s", "8s", "16s"]),
+                chosen,
+                ..item(
+                    "keyboard_xfade_secs",
+                    SEGMENTED,
+                    "Crossfade time",
+                    "How long Ctrl+Shift+arrow takes to glide the crossfader (and stop the deck you left).",
+                )
+            });
+        }
         items.push(item("", HEADING, "ACTIONS", ""));
         items.push(item(
             "",

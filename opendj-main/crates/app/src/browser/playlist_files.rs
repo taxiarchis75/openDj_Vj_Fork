@@ -10,8 +10,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use opendj_library::playlist_files::{self as pf, OutEntry};
 use opendj_library::ListEntry;
 
-use super::{file_path, is_browsed, Browser, Contents};
+use super::{file_path, is_browsed, Browser, Contents, KIND_CRATE};
 use crate::LibraryEdit;
+use slint::ComponentHandle as _;
 
 /// A list (or folder) ready to write, with its place in the tree.
 struct OutList {
@@ -57,6 +58,8 @@ impl Browser {
         let w = with.clone();
         edit.on_export_m3u(move |row| w(&|b| b.export_m3u(row as usize)));
         let w = with.clone();
+        edit.on_export_crate(move |row| w(&|b| b.export_crate(row as usize)));
+        let w = with.clone();
         edit.on_import_playlist_file(move || w(&|b| b.pick_playlist_file()));
     }
 
@@ -84,6 +87,82 @@ impl Browser {
         crate::prefs::choose_folder(&prompt, move |dir| {
             let _ = tx.send((ticket, dir));
         });
+    }
+
+    /// Copies the crate at tree row `row`'s track files to a folder the DJ
+    /// picks (for a USB stick/mp3 player); the library is unchanged.
+    fn export_crate(&mut self, row: usize) {
+        let Some(&node) = self.visible_nodes.get(row) else {
+            return;
+        };
+        if self.nodes[node].kind != KIND_CRATE {
+            return;
+        }
+        let entries = self.m3u_entries(node);
+        let files: Vec<PathBuf> = entries
+            .into_iter()
+            .filter_map(|e| match e {
+                OutEntry::File { path, .. } => Some(path),
+                OutEntry::Missing { .. } => None,
+            })
+            .collect();
+        if files.is_empty() {
+            if let Contents::Playlist(id) = self.nodes[node].contents {
+                self.export_status(id, "Nothing to copy: the crate is empty.".into());
+            }
+            return;
+        }
+        let Some(dir) = crate::prefs::system_dialog("Export tracks to folder…", true) else {
+            return;
+        };
+        if std::fs::create_dir_all(&dir).is_err() {
+            if let Some(app) = self.app.upgrade() {
+                let ui = app.global::<opendj_ui::TrackInfo>();
+                ui.set_status(format!("Could not create {}.", dir.display()).into());
+                ui.set_status_ok(false);
+            }
+            return;
+        }
+        let mut copied = 0usize;
+        let mut failed = 0usize;
+        for from in &files {
+            let Some(name) = from.file_name() else {
+                failed += 1;
+                continue;
+            };
+            let stem = from
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let ext = from
+                .extension()
+                .map(|e| format!(".{}", e.to_string_lossy()))
+                .unwrap_or_default();
+            let mut dest = dir.join(name);
+            let mut n = 2;
+            while dest.exists() {
+                dest = dir.join(format!("{stem} ({n}){ext}"));
+                n += 1;
+            }
+            match std::fs::copy(from, &dest) {
+                Ok(_) => copied += 1,
+                Err(_) => failed += 1,
+            }
+        }
+        let msg = if failed > 0 {
+            format!(
+                "Copied {copied} track(s) into {}; {failed} could not be copied.",
+                dir.display()
+            )
+        } else {
+            format!("Copied {copied} track(s) into {}.", dir.display())
+        };
+        if let Some(app) = self.app.upgrade() {
+            let ui = app.global::<opendj_ui::TrackInfo>();
+            ui.set_status(msg.into());
+            ui.set_status_ok(failed == 0);
+        }
     }
 
     /// The node and, for a folder, everything under it, as lists to write.

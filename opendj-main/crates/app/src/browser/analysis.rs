@@ -107,6 +107,101 @@ impl Browser {
                 b.analyze(&picked, true);
             })
         });
+
+        let w = with.clone();
+        edit.on_move_to_folder(move |first, last| {
+            w(&|b| {
+                let tracks = b.picked_rows(first, last);
+                if tracks.is_empty() || !b.saved() {
+                    return;
+                }
+                let Some(dir) = crate::prefs::system_dialog("Move to folder", true) else {
+                    return;
+                };
+                let mut plans: Vec<(usize, std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+                let mut groups: std::collections::HashMap<
+                    opendj_library::stages::Stage,
+                    Vec<opendj_library::Change>,
+                > = Default::default();
+                for &i in &tracks {
+                    let t = &b.library[i];
+                    let Source::File(from) = &t.source else {
+                        continue;
+                    };
+                    let to = dir.join(from.file_name().unwrap_or_default());
+                    let stage = opendj_library::stages::Stage::from_name(&t.info.stage)
+                        .unwrap_or(opendj_library::stages::Stage::Collection);
+                    groups
+                        .entry(stage)
+                        .or_default()
+                        .push(opendj_library::Change {
+                            track: t.id,
+                            to: Some(to.clone()),
+                        });
+                    plans.push((i, from.clone(), to));
+                }
+                if plans.is_empty() {
+                    return;
+                }
+                let mut moved = 0usize;
+                let mut failed = 0usize;
+                let mut failed_paths: std::collections::HashSet<std::path::PathBuf> =
+                    Default::default();
+                {
+                    let Some(db) = &mut b.db else {
+                        return;
+                    };
+                    for (stage, changes) in &groups {
+                        match db
+                            .change_stage(changes, *stage)
+                            .and_then(|batch| db.apply_batch(batch))
+                        {
+                            Ok(report) => {
+                                moved += report.moved;
+                                failed += report.failed.len();
+                                failed_paths.extend(report.failed.iter().map(|(p, _)| p.clone()));
+                            }
+                            Err(_) => {
+                                failed += changes.len();
+                                for c in changes {
+                                    if let Some(to) = &c.to {
+                                        failed_paths.insert(to.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for (i, from, to) in &plans {
+                    if failed_paths.contains(from) || failed_paths.contains(to) {
+                        continue;
+                    }
+                    let mut t = (*b.library[*i]).clone();
+                    b.path_index.remove(from);
+                    b.path_index.insert(to.clone(), *i);
+                    t.source = Source::File(to.clone());
+                    b.indexed[*i] = opendj_library::query::Indexed::new(&t);
+                    b.library[*i] = Arc::new(t);
+                }
+                b.read_pending_moves();
+                b.reload_tree(None);
+                b.refresh_rows();
+                use slint::ComponentHandle as _;
+                let msg = if failed > 0 {
+                    format!(
+                        "Moved {moved} track(s) into {}; {failed} could not be moved.",
+                        dir.display()
+                    )
+                } else {
+                    format!("Moved {moved} track(s) into {}.", dir.display())
+                };
+                if let Some(app) = b.app.upgrade() {
+                    let ui = app.global::<opendj_ui::TrackInfo>();
+                    ui.set_status(msg.into());
+                    ui.set_status_ok(failed == 0);
+                }
+            })
+        });
         let w = with.clone();
         edit.on_analyze_all(move |row| {
             w(&|b| {
