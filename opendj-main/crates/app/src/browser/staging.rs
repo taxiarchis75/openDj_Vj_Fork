@@ -10,7 +10,7 @@ use std::sync::Arc;
 use opendj_engine::{Source, Track};
 use opendj_library::query::Indexed;
 use opendj_library::stages::{self, Stage};
-use opendj_library::Change;
+use opendj_library::{Change, PlaylistKind};
 
 use super::{file_path, is_browsed, Browser, Contents, Node, Undo, KIND_INBOX, KIND_TRIAGE};
 use crate::analysis_queue::AnalysisQueue;
@@ -58,6 +58,29 @@ fn stage_from_number(n: i32) -> Option<Stage> {
         3 => Some(Stage::Collection),
         _ => None,
     }
+}
+
+/// The name of the list a triage crate's tracks join in Play Ready:
+/// the folder's name without a trailing " STG" ("Yoga STG" goes to "Yoga").
+fn crate_list_name(folder: &str) -> &str {
+    let trimmed = folder.trim();
+    let lower = trimmed.to_lowercase();
+    for suffix in [" stg", " staging"] {
+        if lower.ends_with(suffix) && trimmed.len() > suffix.len() {
+            return trimmed[..trimmed.len() - suffix.len()].trim_end();
+        }
+    }
+    trimmed
+}
+
+/// The triage crate `path` sits in: the first folder under the triage
+/// folder, when the file is inside one.
+fn triage_crate(folders: &opendj_library::stages::Folders, path: &Path) -> Option<String> {
+    let rel = path.strip_prefix(folders.folder(Stage::Triage)?).ok()?;
+    let mut parts = rel.components();
+    let first = parts.next()?.as_os_str().to_str()?.to_string();
+    parts.next()?;
+    Some(first)
 }
 
 /// What the menu and the undo line call a change.
@@ -133,6 +156,8 @@ impl Browser {
     /// else their moves wait (see [`opendj_library::Library::apply_moves`]).
     /// Going from the inbox to triage, a file is renamed "Artist - Title
     /// (Remix)". A file already somewhere in the stage's folder stays.
+    /// Going from a triage crate to Play Ready, the track joins the list
+    /// named after the crate (without a trailing " STG").
     pub(super) fn change_stage(&mut self, indices: &[usize], stage: Stage) {
         if !self.folders.is_set() || !self.saved() {
             return;
@@ -141,6 +166,7 @@ impl Browser {
         let rename = stage == Stage::Triage && settings::rename_to_triage();
         let mut planned: HashSet<PathBuf> = HashSet::new();
         let mut picked: Vec<(usize, Option<PathBuf>)> = Vec::new();
+        let mut crate_lists: HashMap<String, Vec<usize>> = HashMap::new();
         for &i in indices {
             let Some(t) = self.library.get(i).filter(|t| !is_browsed(t)) else {
                 continue;
@@ -160,6 +186,11 @@ impl Browser {
             };
             if let Some(to) = &to {
                 planned.insert(to.clone());
+            }
+            if stage == Stage::Collection {
+                if let Some(c) = triage_crate(&self.folders, path) {
+                    crate_lists.entry(c).or_default().push(t.id);
+                }
             }
             picked.push((i, to));
         }
@@ -199,6 +230,29 @@ impl Browser {
         } else {
             HashSet::new()
         };
+        let mut lists_changed = false;
+        for (name, ids) in crate_lists {
+            let name = crate_list_name(&name);
+            let existing = db.playlists().ok().and_then(|lists| {
+                lists
+                    .into_iter()
+                    .find(|p| {
+                        matches!(p.kind, PlaylistKind::List | PlaylistKind::Crate)
+                            && p.name.eq_ignore_ascii_case(name)
+                    })
+                    .map(|p| p.id)
+            });
+            let list = match existing {
+                Some(id) => Ok(id),
+                None => {
+                    lists_changed = true;
+                    db.create_crate(name, None)
+                }
+            };
+            if let Err(e) = list.and_then(|id| db.add_to_playlist(id, &ids)) {
+                eprintln!("can't add to the {name} list: {e}");
+            }
+        }
         let moving = settings::move_files();
         for (i, to) in &picked {
             let mut t = (*self.library[*i]).clone();
@@ -234,7 +288,11 @@ impl Browser {
         }
         // Stages (and maybe files) moved: counts are worked out afresh.
         self.invalidate_health_cache();
-        self.refresh_tree();
+        if lists_changed {
+            self.reload_tree(None);
+        } else {
+            self.refresh_tree();
+        }
         self.refresh_rows();
         self.refresh_prep();
     }

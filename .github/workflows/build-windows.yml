@@ -64,14 +64,37 @@ jobs:
           workspaces: |
             opendj-main -> opendj-main/target
 
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
       - name: Build (release)
         shell: pwsh
         env:
           RUST_MIN_STACK: "268435456"
           CARGO_INCREMENTAL: "false"
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
         # opendj-ui at opt-level 1: the generated Slint UI crate gains ~nothing
         # from opt3 but is the crate that OOMs on small machines.
         run: cargo build --release -p opendj -p opendj-plugin-host -p opendj-studio --config "profile.release.package.opendj-ui.opt-level=1"
+
+      - name: Test (engine + library)
+        shell: pwsh
+        env:
+          RUST_MIN_STACK: "268435456"
+          CARGO_INCREMENTAL: "false"
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: cargo test --release -p opendj-engine -p opendj-library
+
+      - name: Clippy (engine + library)
+        shell: pwsh
+        env:
+          RUST_MIN_STACK: "268435456"
+          CARGO_INCREMENTAL: "false"
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: cargo clippy --release -p opendj-engine -p opendj-library --all-targets
 
       - name: Upload exes
         uses: actions/upload-artifact@v4
@@ -106,11 +129,16 @@ jobs:
           workspaces: |
             openvj-main/openvj-main -> openvj-main/openvj-main/target
 
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
       - name: Build (release)
         shell: pwsh
         env:
           RUST_MIN_STACK: "268435456"
           CARGO_INCREMENTAL: "false"
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
         # package is openvj-app; the produced binary is openvj.exe
         run: cargo build --release -p openvj-app
 
