@@ -301,6 +301,13 @@ pub struct App {
     dj_shown: (bool, bool, String, String),
     /// Composition-clock time each deck's last state arrived at (sidecar drive).
     dj_state_at: [Option<f64>; 2],
+    /// Feature followers for levels reported by openDJ (sidecar drive).
+    dj_followers: [openvj_audio::Follower; 5],
+    /// The levels count last consumed, and seconds since it changed.
+    dj_levels_seen: u64,
+    dj_levels_age: f32,
+    /// Release-smoothed levels reported by openDJ (bands + overall).
+    dj_level_smooth: [f32; 5],
     /// The sidecar's per-deck layers ("Deck 1"/"Deck 2"), once created.
     deck_layers: [Option<usize>; 2],
     /// Beat and audio levels for this frame.
@@ -528,6 +535,10 @@ impl App {
             dj: Default::default(),
             dj_shown: (false, false, "?".into(), String::new()),
             dj_state_at: [None; 2],
+            dj_followers: [Default::default(); 5],
+            dj_levels_seen: 0,
+            dj_levels_age: 1.0,
+            dj_level_smooth: [0.0; 5],
             deck_layers: [None; 2],
             inputs: ModInputs::default(),
             last_frame: 0.0,
@@ -1506,7 +1517,58 @@ impl App {
     fn update_audio(&mut self, beat: f64, dt: f32) -> ModInputs {
         let Some(input) = &self.audio else {
             self.engine.set_spectrum(None);
-            return ModInputs { beat, ..Default::default() };
+            // No audio input (the usual sidecar drive): follow the band
+            // levels openDJ reports for the master deck, while fresh.
+            if self.dj.levels_count != self.dj_levels_seen {
+                self.dj_levels_seen = self.dj.levels_count;
+                self.dj_levels_age = 0.0;
+            } else {
+                self.dj_levels_age += dt;
+            }
+            if self.dj.levels_count == 0 || self.dj_levels_age >= 0.25 {
+                return ModInputs { beat, ..Default::default() };
+            }
+            let gain = self.comp.reactivity;
+            let raw = [
+                self.dj.levels[0],
+                self.dj.levels[1],
+                self.dj.levels[2],
+                self.dj.levels[3],
+                self.dj.levels_overall,
+            ];
+            let release = self.analyzer.release.max(0.01);
+            let signal = |f: openvj_audio::Features| AudioSignal {
+                level: f.level,
+                hits: f.hits,
+                presence: f.presence,
+                clock: f.clock,
+            };
+            let mut bands = [0.0f32; 4];
+            let mut band_signals = [AudioSignal::default(); 4];
+            let mut overall = AudioSignal::default();
+            for i in 0..5 {
+                let target = (raw[i] * gain).clamp(0.0, 1.0);
+                let smooth = &mut self.dj_level_smooth[i];
+                if target > *smooth {
+                    *smooth = target;
+                } else {
+                    *smooth += (target - *smooth) * (1.0 - (-dt / release).exp());
+                }
+                let f = self.dj_followers[i].update(target, *smooth, dt);
+                if i < 4 {
+                    bands[i] = *smooth;
+                    band_signals[i] = signal(f);
+                } else {
+                    overall = signal(f);
+                }
+            }
+            return ModInputs {
+                beat,
+                bands,
+                band_signals,
+                overall,
+                launch_beat: 0.0,
+            };
         };
         let samples = input.drain_into(&mut self.analyzer);
         self.engine.set_audio_samples(&samples, input.sample_rate(), self.comp.reactivity);

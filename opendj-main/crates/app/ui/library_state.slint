@@ -599,6 +599,8 @@ export global LibraryEdit {
     // Analyses the rows `first` to `last` again, in the background.
     callback analyze(first: int, last: int);
     callback move-to-folder(first: int, last: int);
+    // Deletes the kept HQ stems of the chosen tracks from the cache.
+    callback delete-stems(first: int, last: int);
     // Gives the tracks a grid mode (Auto 0, Fixed 1, Flexible 2) and fits
     // their grids again in it.
     callback set-grid-mode(first: int, last: int, mode: int);

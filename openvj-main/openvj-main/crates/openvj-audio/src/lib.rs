@@ -82,14 +82,14 @@ pub struct Features {
 
 /// Follows one signal to derive its [`Features`].
 #[derive(Debug, Clone, Copy, Default)]
-struct Follower {
-    average: f32,
-    features: Features,
+pub struct Follower {
+    pub average: f32,
+    pub features: Features,
 }
 
 impl Follower {
     /// `target` is this frame's level before release smoothing, `level` after it.
-    fn update(&mut self, target: f32, level: f32, dt: f32) -> Features {
+    pub fn update(&mut self, target: f32, level: f32, dt: f32) -> Features {
         let f = &mut self.features;
         let rise = target - self.average;
         let hit = ((rise - HIT_THRESHOLD) / HIT_RANGE).clamp(0.0, 1.0);

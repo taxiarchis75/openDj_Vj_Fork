@@ -168,6 +168,8 @@ pub struct Follower {
     /// to the sidecar: "random" stays unresolved here so a track change can
     /// re-roll it.
     visual_sel: Option<(String, String, String, f32)>,
+    /// When the last `/opendj/levels` went out (throttled to ~30 Hz).
+    levels_sent: Instant,
 }
 
 impl Follower {
@@ -208,6 +210,7 @@ impl Follower {
             mode_sent: None,
             output_sent: None,
             visual_sel: None,
+            levels_sent: Instant::now(),
         }
     }
 
@@ -544,6 +547,19 @@ impl Follower {
                     OscType::Int(count.bars_left as i32),
                 ],
             ));
+        }
+        // Band levels of the master track at its play position, for
+        // audio-reactive visuals in the sidecar (the step runs ~200/s,
+        // so this is throttled to ~30 Hz). From the stored analysis, so
+        // it follows tempo and scratch alike.
+        if self.levels_sent.elapsed() >= Duration::from_millis(33) {
+            if let Some(bands) = t.waveform.bands_at(now.seconds) {
+                out.push(message(
+                    "/opendj/levels",
+                    bands.iter().map(|v| OscType::Float(*v)).collect(),
+                ));
+                self.levels_sent = Instant::now();
+            }
         }
         out
     }

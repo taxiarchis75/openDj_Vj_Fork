@@ -931,6 +931,15 @@ export component TrackMenu inherits PopupWindow {
                     root.close();
                 }
             }
+            MenuLine {
+                icon: "trash";
+                text: count > 1 ? "Delete HQ Stems (" + count + ")" : "Delete HQ Stems";
+                entered => { panel = 0; }
+                clicked => {
+                    LibraryEdit.delete-stems(track-row, track-last);
+                    root.close();
+                }
+            }
             MenuSeparator {}
             if streamed && one: MenuLine {
                 icon: "link";

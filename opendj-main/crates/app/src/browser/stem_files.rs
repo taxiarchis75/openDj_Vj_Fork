@@ -56,6 +56,36 @@ impl Browser {
     ) {
         let w = with.clone();
         edit.on_export_stem_files(move |row| w(&|b| b.export_stem_files(row as usize)));
+        let w = with.clone();
+        edit.on_delete_stems(move |first, last| {
+            w(&|b| b.delete_hq_stems(first as usize, last as usize))
+        });
+    }
+
+    /// Deletes the kept HQ stems of the chosen tracks from the cache; they
+    /// re-separate on demand afterwards.
+    fn delete_hq_stems(&mut self, first: usize, last: usize) {
+        let mut tracks = 0usize;
+        let mut freed = 0u64;
+        for i in self.chosen_tracks(first, last) {
+            let Source::File(path) = &self.library[i].source else {
+                continue;
+            };
+            let n = opendj_engine::cache::remove_stems(path);
+            if n > 0 {
+                tracks += 1;
+                freed += n;
+            }
+        }
+        self.engine.alert(if tracks == 0 {
+            "No HQ stems for these tracks.".into()
+        } else {
+            format!(
+                "Deleted HQ stems of {tracks} {} ({:.0} MB freed).",
+                if tracks == 1 { "track" } else { "tracks" },
+                freed as f64 / 1_000_000.0
+            )
+        });
     }
 
     /// Asks where to save the stem files of the tree's row `row`.

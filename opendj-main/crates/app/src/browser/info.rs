@@ -150,7 +150,7 @@ impl InfoState {
 /// Results come back on `results` for [`Browser::poll_tag_writes`].
 pub(super) struct TagWrites {
     queue: Sender<TagMsg>,
-    results: Receiver<(usize, Result<(), String>)>,
+    results: Receiver<(usize, TagOutcome)>,
     /// Files still to write (queued or being written), for progress.
     left: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -162,13 +162,21 @@ const TAG_WRITE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis
 /// queued now (the app quitting) and answer.
 enum TagMsg {
     Write(std::path::PathBuf, usize, TagFields),
+    Cover(std::path::PathBuf, usize, Vec<u8>),
     Flush(Sender<()>),
+}
+
+/// What finished on the writer thread: a tag write, or a cover embedded
+/// in its file. Cover results carry their own message on failure.
+enum TagOutcome {
+    Tags(Result<(), String>),
+    Cover(Result<(), String>),
 }
 
 impl TagWrites {
     pub(super) fn start() -> Self {
         let (queue, rx) = mpsc::channel::<TagMsg>();
-        let (tx, results) = mpsc::channel::<(usize, Result<(), String>)>();
+        let (tx, results) = mpsc::channel::<(usize, TagOutcome)>();
         let left = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let thread_left = left.clone();
         std::thread::Builder::new()
@@ -192,6 +200,15 @@ impl TagWrites {
                             );
                             thread_left.store(pending.len(), std::sync::atomic::Ordering::Relaxed);
                         }
+                        Ok(TagMsg::Cover(path, id, data)) => {
+                            // A cover is one action, not typing: write it
+                            // now, without the debounce. The channel is
+                            // FIFO, so a Flush queued behind it still
+                            // waits for this write.
+                            let outcome = tags::write_cover(&path, &data)
+                                .map_err(|e| format!("Couldn't save the cover: {e}"));
+                            let _ = tx.send((id, TagOutcome::Cover(outcome)));
+                        }
                         Ok(TagMsg::Flush(ack)) => {
                             let paths: Vec<std::path::PathBuf> = pending.keys().cloned().collect();
                             for path in paths {
@@ -200,7 +217,8 @@ impl TagWrites {
                                         pending.len() + 1,
                                         std::sync::atomic::Ordering::Relaxed,
                                     );
-                                    let _ = tx.send((id, tags::write(&path, &fields)));
+                                    let _ = tx
+                                        .send((id, TagOutcome::Tags(tags::write(&path, &fields))));
                                     thread_left
                                         .store(pending.len(), std::sync::atomic::Ordering::Relaxed);
                                 }
@@ -220,7 +238,8 @@ impl TagWrites {
                                         pending.len() + 1,
                                         std::sync::atomic::Ordering::Relaxed,
                                     );
-                                    let _ = tx.send((id, tags::write(&path, &fields)));
+                                    let _ = tx
+                                        .send((id, TagOutcome::Tags(tags::write(&path, &fields))));
                                     thread_left
                                         .store(pending.len(), std::sync::atomic::Ordering::Relaxed);
                                 }
@@ -242,6 +261,11 @@ impl TagWrites {
     /// same file is replaced, and the wait starts again.
     pub(super) fn push(&self, path: std::path::PathBuf, id: usize, fields: TagFields) {
         let _ = self.queue.send(TagMsg::Write(path, id, fields));
+    }
+
+    /// Queues `data` to be embedded as `path`'s cover.
+    pub(super) fn push_cover(&self, path: std::path::PathBuf, id: usize, data: Vec<u8>) {
+        let _ = self.queue.send(TagMsg::Cover(path, id, data));
     }
 
     /// Files still queued or being written.
@@ -1365,17 +1389,56 @@ impl Browser {
         };
         let shown_id = self.info.shown.as_ref().map(|(_, t)| t.id);
         let ui = app.global::<TrackInfo>();
-        for (id, result) in results {
-            if shown_id == Some(id) {
-                match result {
-                    Ok(()) => ui.set_status("".into()),
-                    Err(e) => {
-                        ui.set_status(format!("Couldn't write the tags to the file: {e}").into())
+        for (id, outcome) in results {
+            match outcome {
+                TagOutcome::Tags(result) => {
+                    if shown_id == Some(id) {
+                        match result {
+                            Ok(()) => ui.set_status("".into()),
+                            Err(e) => ui.set_status(
+                                format!("Couldn't write the tags to the file: {e}").into(),
+                            ),
+                        }
+                    } else if let Err(e) = result {
+                        eprintln!("can't write the tags to the file: {e}");
                     }
                 }
-            } else if let Err(e) = result {
-                eprintln!("can't write the tags to the file: {e}");
+                TagOutcome::Cover(Ok(())) => self.cover_written(id),
+                TagOutcome::Cover(Err(e)) => {
+                    if shown_id == Some(id) {
+                        ui.set_status(e.into());
+                    } else {
+                        eprintln!("{e}");
+                    }
+                }
             }
+        }
+    }
+
+    /// A queued cover reached its file: the track joins the collection,
+    /// its new time is noted so a scan doesn't read it again, and
+    /// Library Health looks again so it leaves No Cover.
+    fn cover_written(&mut self, id: usize) {
+        let Some(&i) = self.index_of.get(&id) else {
+            return;
+        };
+        self.adopt(&[i]);
+        let t = self.library[i].clone();
+        if let Some(db) = &self.db {
+            if let Err(e) = db.save_info(t.id, &t) {
+                eprintln!("can't save the track: {e}");
+            }
+        }
+        if let Some(path) = writable(&t) {
+            self.cover_scan.add(t.id, path, &t.album);
+        }
+        if self
+            .info
+            .shown
+            .as_ref()
+            .is_some_and(|(shown, _)| *shown == i)
+        {
+            self.read_info_cover();
         }
     }
 
@@ -1904,7 +1967,10 @@ impl Browser {
     }
 
     /// Embeds `data` (an image file) as library track `i`'s cover, and
-    /// shows it everywhere the track is; Err says why it couldn't be.
+    /// shows it everywhere the track is; Err says why it couldn't be
+    /// queued. The file itself is written on the writer thread (see
+    /// [`TagWrites`]), so this never waits on the disk; what used to
+    /// follow the write happens in `cover_written` when it lands.
     pub(super) fn keep_cover(&mut self, i: usize, data: &[u8]) -> Result<(), String> {
         let Some(t) = self.library.get(i).cloned() else {
             return Err("The track is gone.".into());
@@ -1912,17 +1978,6 @@ impl Browser {
         let Some(path) = writable(&t) else {
             return Err("The file isn't on this computer, so the cover can't be saved.".into());
         };
-        tags::write_cover(path, data).map_err(|e| format!("Couldn't save the cover: {e}"))?;
-        self.adopt(&[i]);
-        let t = self.library[i].clone();
-        if let Some(db) = &self.db {
-            // Notes the file's new time, so a scan doesn't read it again.
-            if let Err(e) = db.save_info(t.id, &t) {
-                eprintln!("can't save the track: {e}");
-            }
-        }
-        // Library Health looks again, so the track leaves No Cover.
-        self.cover_scan.add(t.id, path, &t.album);
         // Every list showing the track, and any deck it's on, shows the
         // new cover at once.
         self.art.set(&t, data);
@@ -1939,6 +1994,8 @@ impl Browser {
         }
         self.refresh_rows();
         self.refresh_side();
+        self.tag_writes
+            .push_cover(path.to_path_buf(), t.id, data.to_vec());
         Ok(())
     }
 

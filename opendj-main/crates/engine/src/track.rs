@@ -139,6 +139,21 @@ impl Waveform {
             })
             .collect()
     }
+
+    /// The band levels at `secs` seconds, for the visuals: bass, low mid,
+    /// high mid (the mean of mid and high) and treble, then the whole
+    /// signal — each 0..1 from the slice's RMS bins. None when the track
+    /// isn't analysed.
+    pub fn bands_at(&self, secs: f64) -> Option<[f32; 5]> {
+        let finest = self.levels.first().filter(|l| !l.is_empty())?;
+        if self.bins_per_second <= 0.0 {
+            return None;
+        }
+        let i = ((secs * self.bins_per_second).max(0.0) as usize).min(finest.len() - 1);
+        let b = &finest[i];
+        let v = |k: usize| b[k] as f32 / 255.0;
+        Some([v(4), v(5), (v(5) + v(6)) * 0.5, v(6), v(7)])
+    }
 }
 
 /// One slice of a track's overview: its peak, its RMS, then the mids' and

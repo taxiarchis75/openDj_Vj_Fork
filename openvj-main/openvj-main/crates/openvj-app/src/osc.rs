@@ -152,6 +152,15 @@ pub fn dj_event(m: &OscMessage) -> Option<DjEvent> {
             let name = text(0);
             (!name.is_empty()).then(|| DjEvent::Phrase { name, bars: count(1).unwrap_or(0) })
         }
+        "/opendj/levels" => Some(DjEvent::Levels {
+            bands: [
+                float(0).unwrap_or(0.0),
+                float(1).unwrap_or(0.0),
+                float(2).unwrap_or(0.0),
+                float(3).unwrap_or(0.0),
+            ],
+            overall: float(4).unwrap_or(0.0),
+        }),
         "/opendj/mixer/crossfader" => {
             Some(DjEvent::XFade { x: float(0).unwrap_or(0.0), gains: (1..m.args.len()).filter_map(&float).collect() })
         }

@@ -520,9 +520,16 @@ impl Browser {
             return;
         }
         self.search_pending = None;
+        // Clearing the search box: keep the clicked track current at its
+        // place in the full list instead of jumping back to the first row.
+        let cleared = text.is_empty() && !self.search.is_empty();
         self.search = text.clone();
         self.search_catalog(&text);
-        self.refresh_rows();
+        if cleared {
+            self.refresh_rows_keeping_current();
+        } else {
+            self.refresh_rows();
+        }
     }
 
     pub(super) fn fill_rows(&mut self) {

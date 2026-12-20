@@ -314,6 +314,28 @@ pub fn clear_stems() -> usize {
         .count()
 }
 
+/// Deletes one track's kept stems; returns the bytes freed (0 if none).
+pub fn remove_stems(path: &Path) -> u64 {
+    let Some(dir) = stems_dir(path) else {
+        return 0;
+    };
+    if !dir.is_dir() {
+        return 0;
+    }
+    let bytes: u64 = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|f| f.metadata().ok())
+        .map(|m| m.len())
+        .sum();
+    if fs::remove_dir_all(&dir).is_ok() {
+        bytes
+    } else {
+        0
+    }
+}
+
 /// Deletes the stems used longest ago until the rest take at most
 /// `limit` bytes, never the ones of `keep` (the track just separated or
 /// playing). Returns how many were deleted.

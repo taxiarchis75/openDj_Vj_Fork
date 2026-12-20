@@ -13,6 +13,9 @@ pub enum DjEvent {
     /// The master deck started a phrase: Intro, Build, Drop, Breakdown, Chorus, Verse,
     /// Outro, or "Phrase" for a track without phrase analysis; its length in bars.
     Phrase { name: String, bars: u32 },
+    /// Band levels of the master deck at its play position (from the
+    /// track's stored analysis), 0..1. Sent ~30x/s while playing.
+    Levels { bands: [f32; 4], overall: f32 },
     /// A track loaded on a deck (1-based).
     Track { deck: u32, title: String, artist: String, bpm: f32, key: String },
     /// A hot cue fired on a deck (1-based deck and cue number).
@@ -160,6 +163,12 @@ pub struct DjState {
     pub visual_transition_secs: f32,
     /// Counts every Visual pick, so callers can spot changes.
     pub visual_count: u64,
+    /// Latest band levels from openDJ (see [`DjEvent::Levels`]).
+    pub levels: [f32; 4],
+    /// Latest overall level from openDJ.
+    pub levels_overall: f32,
+    /// Counts every Levels event, so callers can spot staleness.
+    pub levels_count: u64,
 }
 
 impl DjState {
@@ -184,6 +193,11 @@ impl DjState {
                 self.bar = 1;
                 self.beat = 1;
                 self.phrase_count += 1;
+            }
+            DjEvent::Levels { bands, overall } => {
+                self.levels = bands;
+                self.levels_overall = overall;
+                self.levels_count += 1;
             }
             DjEvent::Track { deck, title, artist, bpm, key } => {
                 let i = deck.saturating_sub(1) as usize;

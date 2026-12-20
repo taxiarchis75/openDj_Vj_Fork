@@ -237,7 +237,16 @@ pub(super) fn screen(lines: &[Line], seconds: f64, beat: f64) -> Screen {
         s.part = fill.part;
         s.rest = fill.rest;
     } else {
-        s.rest = line.text.trim().to_string();
+        // On an empty (spacer) line, or before the first line starts,
+        // the screen stays blank but for the count-in.
+        let blank = current.is_none_or(|i| lines[i].text.trim().is_empty());
+        if blank {
+            s.before.clear();
+            s.next.clear();
+            s.after.clear();
+        } else {
+            s.rest = line.text.trim().to_string();
+        }
         let to_go = line.start.unwrap_or(seconds) - seconds;
         let beats = to_go / beat.max(0.1);
         if to_go > 0.0 && beats <= COUNT_IN {
@@ -776,13 +785,10 @@ mod tests {
         let lines =
             parse("[00:10.00]First line here\n[00:12.00]Second line\n[00:20.00]\n[00:30.00]Third")
                 .unwrap();
-        // Long before: the first line waits, with no count yet.
+        // Long before: the screen is blank, with no count yet.
         let s = screen(&lines, 2.0, 0.5);
-        assert_eq!(s.rest, "First line here");
-        assert_eq!(
-            (s.count_in, s.next.as_str(), s.after.as_str()),
-            (0, "Second line", "Third")
-        );
+        assert_eq!(s.rest, "");
+        assert_eq!((s.count_in, s.next.as_str(), s.after.as_str()), (0, "", ""));
         // Four beats of half a second before it: four dots, then one.
         assert_eq!(screen(&lines, 8.0, 0.5).count_in, 4);
         assert_eq!(screen(&lines, 9.8, 0.5).count_in, 1);
@@ -791,12 +797,17 @@ mod tests {
         assert_eq!((s.sung.as_str(), s.word.as_str()), ("", "First"));
         assert!(s.part > 0.0 && s.count_in == 0);
         assert_eq!(s.letters, "First line here".len());
-        // After the break at 0:20 the third line is counted in.
+        // After the break at 0:20 the screen is blank, third line counted in.
         let s = screen(&lines, 28.5, 0.5);
         assert_eq!(
             (s.before.as_str(), s.rest.as_str(), s.count_in),
-            ("Second line", "Third", 3)
+            ("", "", 3)
         );
+        // A leading empty line blanks the intro the same way.
+        let lines = parse("[00:00.00]\n[00:10.00]First line here").unwrap();
+        let s = screen(&lines, 2.0, 0.5);
+        assert_eq!((s.rest.as_str(), s.count_in), ("", 0));
+        assert_eq!(screen(&lines, 9.0, 0.5).count_in, 2);
         // All sung.
         let s = screen(&lines, 60.0, 0.5);
         assert_eq!((s.before.as_str(), s.rest.as_str()), ("Third", ""));

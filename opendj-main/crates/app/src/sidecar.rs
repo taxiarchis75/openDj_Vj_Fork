@@ -47,6 +47,11 @@ pub const VISUAL_FX: &str = "output_visual_fx";
 /// Settings key: how clips blend into each other on the Visual page, a
 /// [`TRANSITION_IDS`] id or `"random"` (default `"crossfade"`).
 pub const TRANSITION: &str = "output_visual_transition";
+
+/// The Visual page's Transition chips, row keys (the pick itself is
+/// stored under [`TRANSITION`]).
+pub const TRANSITION_A: &str = "output_visual_transition_a";
+pub const TRANSITION_B: &str = "output_visual_transition_b";
 /// Settings key: how long a Visual-page transition runs, in seconds
 /// (default 2). Ignored by the hard cut.
 pub const TRANSITION_SECS: &str = "output_visual_transition_secs";
@@ -151,6 +156,12 @@ pub fn apply() {
 /// At startup, after `osc::install`: spawn the sidecar if it is on, and
 /// start listening for its Spout frames either way (cheap while it is off).
 pub fn install() {
+    // Fork: default the Audio-only output to Visual the first time, so the
+    // stored setting itself says Visual from the start (until now it was
+    // only the fallback for an unset value). A chosen mode is never touched.
+    if settings::string(AUDIO_MODE).is_empty() {
+        settings::set(AUDIO_MODE, serde_json::json!("visual"));
+    }
     if enabled() {
         start();
     }

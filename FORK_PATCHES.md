@@ -92,6 +92,14 @@
 - `tags_rollup` cache (`Cell<Option<usize>>` σε Browser): `tags_to_roll_up()` μία φορά, invalidation σε `invalidate_health_cache`, `update_health_track`, `push_track`, info_edit.
 - `fill_waves` retain μέσω `patch_built` (χωρίς να χτίζει σειρές).
 
+### 3.9 Batch 0.9.9 (items 1–6, SMALL_PLAN)
+1. **Delete HQ stems** στο track menu για επιλεγμένα tracks: `delete-stems` callback (library_state.slint + MenuLine trash στο library_menus.slint), handler `delete_hq_stems` στο `browser/stem_files.rs` (chosen_tracks, skip streamed, status με MB), engine `cache::remove_stems` (returns bytes freed) στο `crates/engine/src/cache.rs`.
+2. **write_cover στο background**: νέο `TagMsg::Cover`/`TagOutcome::Cover` στην ουρά TagWrites (`browser/info.rs`) — άμεση εγγραφή στο writer thread, optimistic UI στο keep_cover, post-steps (adopt/save_info/cover_scan) στο `cover_written` κατά το poll. Flush στο quit το καλύπτει.
+3. **Search clear κρατάει current track**: `poll_search` (browser/rows.rs) — κενό νέο κείμενο + προηγούμενο μη-κενό → `refresh_rows_keeping_current()`.
+4. **Visual page**: (Α) `sidecar::install()` γράφει `output_audio_mode="visual"` αν unset (ποτέ override stored "modern"). (Β) Transition chips σε δύο γραμμές: keys `output_visual_transition_a/b` (sidecar.rs), δύο PrefItem στο prefs.rs (4 / 3+Random), δύο arms στο prefs/events.rs → ίδιο TRANSITION setting.
+5. **Karaoke κενή οθόνη**: `screen()` (browser/lyrics/karaoke.rs) — τρέχουσα γραμμή spacer/κενή ή πριν πρώτη → κενή οθόνη εκτός count-in 4 beats· tests ενημερωμένα.
+6. **Levels sync για visuals (sidecar)**: το openDJ στέλνει `/opendj/levels` ~30Hz από το stored analysis waveform του master deck (RMS bins, θέση αναπαραγωγής) — engine `Waveform::bands_at` (track.rs), follower στο `osc_events.rs`; στο openVJ: DjEvent::Levels + DjState levels (openvj-core/opendj.rs), parse στο openvj-app/osc.rs, σύνθεση ModInputs στο app.rs update_audio όταν δεν υπάρχει audio input (Follower έγινε pub στο openvj-audio). Stale >250ms → μηδέν (decay). Standalone με πραγματική είσοδο: αμετάβλητη.
+
 ## 4. Drive letter αλλαγή (E: → άλλο γράμμα) — ΔΕΝ έγινε κώδικας (συνειδητή απόφαση)
 
 - Η DB αποθηκεύει full paths με γράμμα (`tracks.path`)· ratings/cues/playlists κλειδώνουν σε track **id**, οπότε αν αλλάξει γράμμα η συλλογή ΔΕΝ χάνεται — απλώς εμφανίζεται missing.

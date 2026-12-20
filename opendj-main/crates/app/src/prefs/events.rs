@@ -584,9 +584,14 @@ impl Prefs {
                 };
                 settings::set(crate::sidecar::VISUAL_FX, json!(id));
             }
-            crate::sidecar::TRANSITION => {
+            crate::sidecar::TRANSITION_A => {
+                if let Some((id, _)) = crate::sidecar::TRANSITION_IDS.get(index) {
+                    settings::set(crate::sidecar::TRANSITION, json!(id));
+                }
+            }
+            crate::sidecar::TRANSITION_B => {
                 let id = crate::sidecar::TRANSITION_IDS
-                    .get(index)
+                    .get(4 + index)
                     .map(|(id, _)| *id)
                     .unwrap_or("random");
                 settings::set(crate::sidecar::TRANSITION, json!(id));

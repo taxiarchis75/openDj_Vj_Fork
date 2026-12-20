@@ -1624,32 +1624,53 @@ fn sidecar_items() -> Vec<PrefItem> {
         },
         ..item(crate::sidecar::VISUAL_GEN_B, SEGMENTED, "", "")
     });
-    // How one visual melts into the next, or Random.
+    // How one visual melts into the next, or Random. Two rows of chips
+    // so they don't squeeze (like the Generator above).
     let tr_stored = settings::string(crate::sidecar::TRANSITION);
-    let mut tr_labels: Vec<&str> = crate::sidecar::TRANSITION_IDS
+    let tr_pos = |from: usize, to: usize| -> i32 {
+        crate::sidecar::TRANSITION_IDS[from..to]
+            .iter()
+            .position(|(id, _)| *id == tr_stored)
+            .map(|i| i as i32)
+            .unwrap_or(-1)
+    };
+    let tr_known = tr_stored == "random"
+        || crate::sidecar::TRANSITION_IDS
+            .iter()
+            .any(|(id, _)| *id == tr_stored);
+    let tr_row_a: Vec<&str> = crate::sidecar::TRANSITION_IDS[..4]
         .iter()
         .map(|(_, label)| *label)
         .collect();
-    tr_labels.push("Random");
     items.push(PrefItem {
-        choices: strings(&tr_labels),
-        chosen: if tr_stored == "random" {
-            crate::sidecar::TRANSITION_IDS.len() as i32
-        } else {
-            crate::sidecar::TRANSITION_IDS
-                .iter()
-                .position(|(id, _)| *id == tr_stored)
-                .map(|i| i as i32)
-                .unwrap_or(0)
+        choices: strings(&tr_row_a),
+        chosen: match tr_pos(0, 4) {
+            p if p >= 0 => p,
+            _ if tr_known => -1,
+            _ => 0,
         },
         ..item(
-            crate::sidecar::TRANSITION,
+            crate::sidecar::TRANSITION_A,
             SEGMENTED,
             "Transition",
             "How the output blends when the visual changes: crossfade, hard cut, \
              fade through black, wipe, slide, dissolve or zoom. Random picks one \
              anew on every track change and every time Visual is pressed.",
         )
+    });
+    let mut tr_row_b: Vec<&str> = crate::sidecar::TRANSITION_IDS[4..]
+        .iter()
+        .map(|(_, label)| *label)
+        .collect();
+    tr_row_b.push("Random");
+    items.push(PrefItem {
+        choices: strings(&tr_row_b),
+        chosen: if tr_stored == "random" {
+            (crate::sidecar::TRANSITION_IDS.len() - 4) as i32
+        } else {
+            tr_pos(4, crate::sidecar::TRANSITION_IDS.len())
+        },
+        ..item(crate::sidecar::TRANSITION_B, SEGMENTED, "", "")
     });
     // How long the chosen transition runs (Cut ignores it).
     let secs_stored = settings::number(
