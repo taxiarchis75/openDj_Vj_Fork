@@ -769,6 +769,8 @@ pub struct Browser {
     dupe_facts: RefCell<HashMap<usize, opendj_library::dupes::FileFacts>>,
     /// Reads the copies' files in the background, for the groups.
     dupe_scan: crate::dupe_scan::DupeScan,
+    /// Whether the copies' saved facts were loaded into the scan yet.
+    dupe_seeded: bool,
     /// Groups of copies opened to show every copy, by the kept copy's id.
     open_groups: HashSet<usize>,
     /// Every group shows its copies.

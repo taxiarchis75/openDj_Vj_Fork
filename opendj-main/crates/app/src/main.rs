@@ -1484,7 +1484,7 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
     // files in the music folders, every start. The browser shows the library
     // as saved meanwhile.
     let (scan_tx, scan_rx) = std::sync::mpsc::channel();
-    sync_library(library_path.clone(), scan_tx.clone());
+    sync_library(library_path.clone(), scan_tx.clone(), false);
     let controller_editor = controller_editor::Editor::install(&app, controllers.clone());
     let map_mode = map_mode::Mapper::install(&app, controllers.clone());
     prefs::apply_saved(&registry);
@@ -1718,12 +1718,15 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
         });
     }
     instruments::show_routes(&app, &engine.input_status(), &engine.status());
+    let full_library_path = library_path.clone();
+    let full_scan_tx = scan_tx.clone();
     let prefs = prefs::Prefs::install(
         &app,
         registry.clone(),
         controllers.clone(),
         engine.recorder().clone(),
-        Box::new(move || sync_library(library_path.clone(), scan_tx.clone())),
+        Box::new(move || sync_library(library_path.clone(), scan_tx.clone(), false)),
+        Box::new(move || sync_library(full_library_path.clone(), full_scan_tx.clone(), true)),
         {
             let sources = sources.clone();
             Box::new(move |id| sources.borrow_mut().configure(id))
@@ -2843,7 +2846,11 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
 /// in the music folders, and the library of any app the DJ imports from whose
 /// files have changed since last time. The tracks as saved are then sent to `tx`,
 /// for the browser to show.
-fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<Arc<Track>>>) {
+fn sync_library(
+    library_path: Option<PathBuf>,
+    tx: std::sync::mpsc::Sender<Vec<Arc<Track>>>,
+    full: bool,
+) {
     // Read on the UI thread; everything that touches the drives (even
     // whether a folder is there) waits on a thread of its own, as a
     // sleeping or network drive can take seconds to answer.
@@ -2911,7 +2918,7 @@ fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<A
         // something out of the library first means a full scan, as what it
         // took out may be in the folders again.
         let sync_t0 = std::time::Instant::now();
-        let known = if removed.is_empty() && dropped.is_empty() {
+        let known = if !full && removed.is_empty() && dropped.is_empty() {
             library_path
                 .as_deref()
                 .and_then(|p| Library::open(p).ok())
@@ -2922,7 +2929,9 @@ fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<A
         eprintln!(
             "[startup-log] sync: {} known stamps, {}",
             known.as_ref().map_or(0, |k| k.len()),
-            if known.is_some() {
+            if full {
+                "FULL RESCAN (every tag re-read, health records cleared)"
+            } else if known.is_some() {
                 "changed-only (tags read only for new/changed files)"
             } else {
                 "FULL scan"
@@ -3012,6 +3021,14 @@ fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<A
                         report.added, report.updated
                     );
                 }
+                if full {
+                    match db.clear_health_records() {
+                        Ok(()) => eprintln!(
+                            "[startup-log] sync: full rescan cleared saved covers/fingerprints/duplicates"
+                        ),
+                        Err(e) => eprintln!("can't clear health records: {e}"),
+                    }
+                }
                 // Own lists made inside an import's folder before those were
                 // read-only move out, so the next import can't take them.
                 match db.rescue_own_lists() {
@@ -3097,7 +3114,7 @@ fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<A
                 }
                 // Nothing changed: what the browser shows is what is saved,
                 // so there is nothing to load again.
-                if removed.is_empty() && dropped.is_empty() && db.changes() == baseline {
+                if !full && removed.is_empty() && dropped.is_empty() && db.changes() == baseline {
                     eprintln!("[startup-log] sync: library unchanged — no tags re-read, nothing to reload");
                     return Ok(None);
                 }

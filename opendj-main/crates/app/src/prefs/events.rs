@@ -1138,6 +1138,11 @@ impl Prefs {
                 self.library_note =
                     "Updating… new tracks appear in your library as they are found.".into();
             }
+            "full-rescan" => {
+                (self.full_rescan)();
+                self.library_note =
+                    "Full rescan running: every tag is re-read, then the Health checks are rebuilt from scratch. This takes a long time on a big collection.".into();
+            }
             "report_bug" => {
                 crate::spotify::open_in_browser(&crate::diagnostics::issue_url("bug_report.yml"));
             }

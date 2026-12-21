@@ -546,6 +546,12 @@ impl Prefs {
         if !self.library_note.is_empty() {
             items.push(item("", NOTE, "", &self.library_note));
         }
+        items.push(item(
+            "full-rescan",
+            BUTTON,
+            "Full rescan…",
+            "Re-read every track's tags and rebuild the Health checks (covers, fingerprints, duplicates) from scratch. Takes a long time on a big collection.",
+        ));
         items
     }
 

@@ -1184,7 +1184,56 @@ impl Browser {
     /// Takes in the copies' files read since last time, and groups the
     /// copies again with them.
     pub fn poll_dupe_files(&mut self) {
-        if !self.dupe_scan.take() {
+        // The first time, seed the scan with what earlier runs saved,
+        // keeping only answers whose files haven't changed since.
+        if !self.dupe_seeded {
+            self.dupe_seeded = true;
+            if let Some(db) = &self.db {
+                let stamps = db.file_stamps().unwrap_or_default();
+                let facts: Vec<_> = db
+                    .dupe_facts()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|(p, m, _)| *m != 0 && stamps.get(p).copied() == Some(*m))
+                    .collect();
+                let same: Vec<_> = db
+                    .dupe_same()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|(a, b, _, am, bm)| {
+                        *am != 0
+                            && stamps.get(a).copied() == Some(*am)
+                            && stamps.get(b).copied() == Some(*bm)
+                    })
+                    .collect();
+                if !facts.is_empty() || !same.is_empty() {
+                    eprintln!(
+                        "[startup-log] dupes: seeded {} saved facts, {} saved comparisons",
+                        facts.len(),
+                        same.len()
+                    );
+                }
+                self.dupe_scan.seed(&facts, &same);
+            }
+        }
+        let arrived = self.dupe_scan.take();
+        let (new_facts, new_same) = self.dupe_scan.drain_pending();
+        if !new_facts.is_empty() || !new_same.is_empty() {
+            if let Some(db) = &mut self.db {
+                if let Err(e) = db.save_dupe_facts(&new_facts) {
+                    eprintln!("can't save duplicate facts: {e}");
+                }
+                if let Err(e) = db.save_dupe_same(&new_same) {
+                    eprintln!("can't save duplicate comparisons: {e}");
+                }
+            }
+            eprintln!(
+                "[startup-log] dupes: saved {} facts, {} comparisons",
+                new_facts.len(),
+                new_same.len()
+            );
+        }
+        if !arrived {
             return;
         }
         self.dupe_groups = OnceCell::new();

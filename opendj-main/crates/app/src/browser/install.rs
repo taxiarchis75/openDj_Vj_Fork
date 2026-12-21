@@ -139,6 +139,7 @@ impl Browser {
             dupe_groups: OnceCell::new(),
             dupe_facts: RefCell::new(HashMap::new()),
             dupe_scan: crate::dupe_scan::DupeScan::start(),
+            dupe_seeded: false,
             open_groups: HashSet::new(),
             all_copies: false,
             links: HashSet::new(),

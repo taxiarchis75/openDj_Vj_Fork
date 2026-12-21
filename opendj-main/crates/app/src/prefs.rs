@@ -740,6 +740,8 @@ pub struct Prefs {
     controllers: Option<Rc<Controllers>>,
     /// Updates the library from the music folder.
     rescan: Box<dyn Fn()>,
+    /// A full rescan: every tag re-read, health records cleared.
+    full_rescan: Box<dyn Fn()>,
     recorder: Recorder,
     /// Paths picked in the system's file dialogs, by setting.
     chosen_tx: Sender<(String, PathBuf)>,
@@ -879,6 +881,7 @@ impl Prefs {
         controllers: Option<Rc<Controllers>>,
         recorder: Recorder,
         rescan: Box<dyn Fn()>,
+        full_rescan: Box<dyn Fn()>,
         plugin_changed: Box<dyn Fn(&str)>,
         audio_changed: Box<dyn Fn()>,
         inputs: InputHooks,
@@ -918,6 +921,7 @@ impl Prefs {
             registry,
             controllers,
             rescan,
+            full_rescan,
             recorder,
             chosen_tx,
             chosen_rx,

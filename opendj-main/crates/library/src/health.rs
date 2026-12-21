@@ -62,6 +62,21 @@ CREATE TABLE IF NOT EXISTS sounds (
     print BLOB NOT NULL,
     cutoff REAL
 );
+CREATE TABLE IF NOT EXISTS dupe_facts (
+    path TEXT PRIMARY KEY,
+    file_mtime INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    lossless INTEGER NOT NULL,
+    bitrate INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dupe_same (
+    a TEXT NOT NULL,
+    b TEXT NOT NULL,
+    a_mtime INTEGER NOT NULL,
+    b_mtime INTEGER NOT NULL,
+    same INTEGER NOT NULL,
+    PRIMARY KEY (a, b)
+);
 ";
 
 /// A track taken out of the library (see [`Library::removed_tracks`]).
@@ -1112,6 +1127,114 @@ impl Library {
                 }
             }
         }
+        tx.commit()
+    }
+
+    /// Every file fact saved between runs, by path, with the file's
+    /// modification time when it was read.
+    pub fn dupe_facts(&self) -> Result<Vec<(PathBuf, i64, crate::dupes::FileFacts)>, Error> {
+        let mut q = self
+            .db
+            .prepare("SELECT path, file_mtime, size, lossless, bitrate FROM dupe_facts")?;
+        let rows = q.query_map([], |r| {
+            Ok((
+                PathBuf::from(r.get::<_, String>(0)?),
+                r.get(1)?,
+                crate::dupes::FileFacts {
+                    size: r.get::<_, i64>(2)? as u64,
+                    lossless: r.get::<_, i64>(3)? != 0,
+                    bitrate: r.get::<_, i64>(4)? as u32,
+                },
+            ))
+        })?;
+        rows.collect()
+    }
+
+    /// Keeps copies' file facts between runs, so their files aren't
+    /// read again at the next start.
+    pub fn save_dupe_facts(
+        &mut self,
+        facts: &[(PathBuf, i64, crate::dupes::FileFacts)],
+    ) -> Result<(), Error> {
+        if facts.is_empty() {
+            return Ok(());
+        }
+        let tx = self.db.transaction()?;
+        {
+            let mut put = tx.prepare(
+                "INSERT INTO dupe_facts (path, file_mtime, size, lossless, bitrate)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(path) DO UPDATE SET file_mtime = ?2, size = ?3, lossless = ?4, bitrate = ?5",
+            )?;
+            for (path, mtime, f) in facts {
+                put.execute(params![
+                    path.to_string_lossy().into_owned(),
+                    mtime,
+                    f.size as i64,
+                    f.lossless as i64,
+                    f.bitrate as i64
+                ])?;
+            }
+        }
+        tx.commit()
+    }
+
+    /// Every byte-for-byte comparison saved between runs: the pair,
+    /// whether they matched, and each file's modification time then.
+    pub fn dupe_same(&self) -> Result<Vec<(PathBuf, PathBuf, bool, i64, i64)>, Error> {
+        let mut q = self
+            .db
+            .prepare("SELECT a, b, same, a_mtime, b_mtime FROM dupe_same")?;
+        let rows = q.query_map([], |r| {
+            Ok((
+                PathBuf::from(r.get::<_, String>(0)?),
+                PathBuf::from(r.get::<_, String>(1)?),
+                r.get::<_, i64>(2)? != 0,
+                r.get(3)?,
+                r.get(4)?,
+            ))
+        })?;
+        rows.collect()
+    }
+
+    /// Keeps copies' comparisons between runs.
+    pub fn save_dupe_same(
+        &mut self,
+        rows: &[(PathBuf, PathBuf, bool, i64, i64)],
+    ) -> Result<(), Error> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let tx = self.db.transaction()?;
+        {
+            let mut put = tx.prepare(
+                "INSERT OR REPLACE INTO dupe_same (a, b, a_mtime, b_mtime, same)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for (a, b, same, am, bm) in rows {
+                put.execute(params![
+                    a.to_string_lossy().into_owned(),
+                    b.to_string_lossy().into_owned(),
+                    am,
+                    bm,
+                    *same as i64
+                ])?;
+            }
+        }
+        tx.commit()
+    }
+
+    /// Drops every saved cover, fingerprint and copies answer, so the
+    /// background scans make them all again (a full rescan). Library
+    /// tracks, lists and stamps are untouched.
+    pub fn clear_health_records(&mut self) -> Result<(), Error> {
+        let tx = self.db.transaction()?;
+        tx.execute_batch(
+            "DELETE FROM covers;
+             DELETE FROM sounds;
+             DELETE FROM dupe_facts;
+             DELETE FROM dupe_same;",
+        )?;
         tx.commit()
     }
 

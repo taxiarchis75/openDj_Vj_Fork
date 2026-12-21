@@ -2,8 +2,8 @@
 //! each file's size, format and bitrate, and whether copies of one size
 //! are the same file byte for byte. Grouping copies needs both, and doing
 //! it on the UI thread froze the app while a big collection's copies were
-//! read. Answers are kept by path for the session, so copies grouped again
-//! (as fingerprints come in) aren't read again.
+//! read. Answers are kept by path for the session, and saved between runs, so
+//! copies grouped again (as fingerprints come in) aren't read again.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -25,8 +25,8 @@ type Pair = (PathBuf, PathBuf);
 
 /// What reading one group's files found.
 struct Found {
-    facts: Vec<(PathBuf, FileFacts)>,
-    same: Vec<(Pair, bool)>,
+    facts: Vec<(PathBuf, i64, FileFacts)>,
+    same: Vec<(Pair, bool, i64, i64)>,
 }
 
 fn pair(a: &PathBuf, b: &PathBuf) -> Pair {
@@ -39,7 +39,7 @@ fn pair(a: &PathBuf, b: &PathBuf) -> Pair {
 
 /// Reads a group of copies' files.
 fn read(paths: &[PathBuf]) -> Found {
-    let facts: Vec<(PathBuf, FileFacts)> = paths
+    let facts: Vec<(PathBuf, i64, FileFacts)> = paths
         .iter()
         .map(|p| {
             // Files iCloud has taken off this computer aren't read.
@@ -53,14 +53,15 @@ fn read(paths: &[PathBuf]) -> Found {
                     bitrate: info.bitrate.unwrap_or(0),
                 }
             };
-            (p.clone(), f)
+            (p.clone(), cover_scan::mtime(p), f)
         })
         .collect();
     let mut same = Vec::new();
-    for (i, (a, fa)) in facts.iter().enumerate() {
-        for (b, fb) in &facts[i + 1..] {
+    for (i, (a, am, fa)) in facts.iter().enumerate() {
+        for (b, bm, fb) in &facts[i + 1..] {
             let alike = fa.size > 0 && fa.size == fb.size && dupes::same_bytes(a, b);
-            same.push((pair(a, b), alike));
+            let (ma, mb) = if a <= b { (*am, *bm) } else { (*bm, *am) };
+            same.push((pair(a, b), alike, ma, mb));
         }
     }
     Found { facts, same }
@@ -74,6 +75,9 @@ pub struct DupeScan {
     waiting: Cell<usize>,
     facts: HashMap<PathBuf, FileFacts>,
     same: HashMap<Pair, bool>,
+    /// Answers that arrived since the last drain, to save between runs.
+    pending_facts: Vec<(PathBuf, i64, FileFacts)>,
+    pending_same: Vec<(PathBuf, PathBuf, bool, i64, i64)>,
     /// Answers taken in since the groups were last worked out again.
     fresh: bool,
     applied: Instant,
@@ -102,6 +106,8 @@ impl DupeScan {
             waiting: Cell::new(0),
             facts: HashMap::new(),
             same: HashMap::new(),
+            pending_facts: Vec::new(),
+            pending_same: Vec::new(),
             fresh: false,
             applied: Instant::now(),
         }
@@ -115,6 +121,36 @@ impl DupeScan {
     /// Whether two files are the same byte for byte, once compared.
     pub fn same(&self, a: &PathBuf, b: &PathBuf) -> Option<bool> {
         self.same.get(&pair(a, b)).copied()
+    }
+
+    /// Seeds the caches with answers saved by an earlier run (already
+    /// checked against the files' current stamps by the caller), so
+    /// known copies aren't read again this session.
+    pub fn seed(
+        &mut self,
+        facts: &[(PathBuf, i64, FileFacts)],
+        same: &[(PathBuf, PathBuf, bool, i64, i64)],
+    ) {
+        self.facts
+            .extend(facts.iter().map(|(p, _, f)| (p.clone(), *f)));
+        self.same
+            .extend(same.iter().map(|(a, b, alike, _, _)| (pair(a, b), *alike)));
+        if !facts.is_empty() || !same.is_empty() {
+            self.fresh = true;
+        }
+    }
+
+    /// Answers that arrived since the last drain, to save between runs.
+    pub fn drain_pending(
+        &mut self,
+    ) -> (
+        Vec<(PathBuf, i64, FileFacts)>,
+        Vec<(PathBuf, PathBuf, bool, i64, i64)>,
+    ) {
+        (
+            std::mem::take(&mut self.pending_facts),
+            std::mem::take(&mut self.pending_same),
+        )
     }
 
     /// Asks for one group of copies' files to be read, unless every one
@@ -146,11 +182,24 @@ impl DupeScan {
     /// seconds before that.
     pub fn take(&mut self) -> bool {
         for found in self.done.try_iter() {
-            let paths: Vec<PathBuf> = found.facts.iter().map(|(p, _)| p.clone()).collect();
+            let paths: Vec<PathBuf> = found.facts.iter().map(|(p, _, _)| p.clone()).collect();
             self.asked.borrow_mut().remove(&paths);
             self.waiting.set(self.waiting.get().saturating_sub(1));
-            self.facts.extend(found.facts);
-            self.same.extend(found.same);
+            self.pending_facts.extend(found.facts.iter().cloned());
+            self.pending_same.extend(
+                found
+                    .same
+                    .iter()
+                    .map(|(p, alike, am, bm)| (p.0.clone(), p.1.clone(), *alike, *am, *bm)),
+            );
+            self.facts
+                .extend(found.facts.iter().map(|(p, _, f)| (p.clone(), *f)));
+            self.same.extend(
+                found
+                    .same
+                    .iter()
+                    .map(|(p, alike, _, _)| (p.clone(), *alike)),
+            );
             self.fresh = true;
         }
         if !self.fresh || (self.busy() && self.applied.elapsed() < APPLY_EVERY) {
