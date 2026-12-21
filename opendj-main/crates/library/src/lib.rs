@@ -792,6 +792,19 @@ impl Library {
         rows.collect()
     }
 
+    /// Tracks whose saved cover or sound stamp disagrees with the
+    /// library's stamp for the file (the file was re-copied, say):
+    /// a scan re-reads them so the stamps are rewritten and agree again.
+    pub fn stamp_mismatches(&self) -> Result<Vec<PathBuf>, Error> {
+        let mut q = self.db.prepare(
+            "SELECT t.path FROM tracks t \
+             WHERE EXISTS (SELECT 1 FROM covers c WHERE c.track_id = t.id AND c.file_mtime != t.file_mtime) \
+             OR EXISTS (SELECT 1 FROM sounds s WHERE s.track_id = t.id AND s.file_mtime != t.file_mtime)",
+        )?;
+        let rows = q.query_map([], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?;
+        rows.collect()
+    }
+
     /// How many rows this connection has added, changed or removed so far:
     /// the same before and after a job means it left the library as it was.
     pub fn changes(&self) -> u64 {

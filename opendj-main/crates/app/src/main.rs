@@ -2936,6 +2936,40 @@ fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<A
                 None => scan(dir, next),
             });
         }
+        // Tracks whose saved cover/sound stamps disagree with the
+        // library's stamp (their files were re-copied, say): the walk
+        // may miss them, so read them here — the sync rewrites their
+        // stamps and the queues that compare against them drain again.
+        if known.is_some() {
+            if let Some(db) = library_path.as_deref().and_then(|p| Library::open(p).ok()) {
+                if let Ok(paths) = db.stamp_mismatches() {
+                    let have: std::collections::HashSet<PathBuf> = scanned
+                        .iter()
+                        .filter_map(|t| match &t.source {
+                            opendj_engine::Source::File(p) => Some(p.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    let base = SAMPLE_LIBRARY_SIZE + scanned.len();
+                    let mut forced = 0usize;
+                    for path in paths {
+                        if have.contains(&path) || !path.is_file() {
+                            continue;
+                        }
+                        scanned.push(std::sync::Arc::new(opendj_engine::scan::read_track(
+                            base + forced,
+                            &path,
+                        )));
+                        forced += 1;
+                    }
+                    if forced > 0 {
+                        eprintln!(
+                            "[startup-log] sync: force-included {forced} stamp-mismatched tracks"
+                        );
+                    }
+                }
+            }
+        }
         eprintln!(
             "[startup-log] sync: tags read for {} new/changed files, walk took {:?}",
             scanned.len(),
