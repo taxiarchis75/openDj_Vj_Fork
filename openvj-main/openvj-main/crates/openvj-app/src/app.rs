@@ -1516,7 +1516,6 @@ impl App {
     /// spectrum to the engine.
     fn update_audio(&mut self, beat: f64, dt: f32) -> ModInputs {
         let Some(input) = &self.audio else {
-            self.engine.set_spectrum(None);
             // No audio input (the usual sidecar drive): follow the band
             // levels openDJ reports for the master deck, while fresh.
             if self.dj.levels_count != self.dj_levels_seen {
@@ -1526,6 +1525,7 @@ impl App {
                 self.dj_levels_age += dt;
             }
             if self.dj.levels_count == 0 || self.dj_levels_age >= 0.25 {
+                self.engine.set_spectrum(None);
                 return ModInputs { beat, ..Default::default() };
             }
             let gain = self.comp.reactivity;
@@ -1546,8 +1546,10 @@ impl App {
             let mut bands = [0.0f32; 4];
             let mut band_signals = [AudioSignal::default(); 4];
             let mut overall = AudioSignal::default();
+            let mut targets = [0.0f32; 5];
             for i in 0..5 {
                 let target = (raw[i] * gain).clamp(0.0, 1.0);
+                targets[i] = target;
                 let smooth = &mut self.dj_level_smooth[i];
                 if target > *smooth {
                     *smooth = target;
@@ -1562,6 +1564,24 @@ impl App {
                     overall = signal(f);
                 }
             }
+            // Feed the spectrum texture too, synthesised from the four
+            // bands: most generators read it, not the band levels.
+            let centers = [0.10f32, 0.38, 0.59, 0.85];
+            let mut bins = vec![[0.0f32; 4]; openvj_audio::SPECTRUM_BINS];
+            for (i, bin) in bins.iter_mut().enumerate() {
+                let f = i as f32 / openvj_audio::SPECTRUM_BINS as f32;
+                let v = if f <= centers[0] {
+                    targets[0]
+                } else if f >= centers[3] {
+                    targets[3]
+                } else {
+                    let s = (0..3).find(|&s| f <= centers[s + 1]).unwrap_or(2);
+                    let t = (f - centers[s]) / (centers[s + 1] - centers[s]);
+                    targets[s] * (1.0 - t) + targets[s + 1] * t
+                };
+                *bin = [v, v, v, 0.5];
+            }
+            self.engine.set_spectrum(Some(&bins));
             return ModInputs {
                 beat,
                 bands,
@@ -2803,13 +2823,13 @@ impl App {
                 self.overlay_next = n.text.clone();
             }
         } else if let Some(l) = st.lyrics.first() {
-            self.overlay_next = l.text.clone();
             if karaoke_active {
+                // Before the first timed line (the intro): a blank
+                // karaoke screen, like a leading empty LRC line. The
+                // first lyric only appears when its time comes.
                 self.overlay_karaoke = true;
-                self.overlay_karaoke_rest = Self::escape_md(&l.text);
-                if let Some(n) = st.lyrics.get(1) {
-                    self.overlay_next = n.text.clone();
-                }
+            } else {
+                self.overlay_next = l.text.clone();
             }
         }
         if (self.overlay_modern || self.overlay_karaoke) && !st.cover_path.is_empty() {

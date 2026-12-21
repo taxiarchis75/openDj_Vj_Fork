@@ -2910,6 +2910,7 @@ fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<A
         // new or whose modification time has changed are read. Taking
         // something out of the library first means a full scan, as what it
         // took out may be in the folders again.
+        let sync_t0 = std::time::Instant::now();
         let known = if removed.is_empty() && dropped.is_empty() {
             library_path
                 .as_deref()
@@ -2918,6 +2919,15 @@ fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<A
         } else {
             None
         };
+        eprintln!(
+            "[startup-log] sync: {} known stamps, {}",
+            known.as_ref().map_or(0, |k| k.len()),
+            if known.is_some() {
+                "changed-only (tags read only for new/changed files)"
+            } else {
+                "FULL scan"
+            }
+        );
         let mut scanned = Vec::new();
         for dir in &dirs {
             let next = SAMPLE_LIBRARY_SIZE + scanned.len();
@@ -2926,6 +2936,11 @@ fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<A
                 None => scan(dir, next),
             });
         }
+        eprintln!(
+            "[startup-log] sync: tags read for {} new/changed files, walk took {:?}",
+            scanned.len(),
+            sync_t0.elapsed()
+        );
         let synced = library_path
             .as_deref()
             .map(|path| -> Result<Option<Vec<Track>>, String> {
@@ -3049,6 +3064,7 @@ fn sync_library(library_path: Option<PathBuf>, tx: std::sync::mpsc::Sender<Vec<A
                 // Nothing changed: what the browser shows is what is saved,
                 // so there is nothing to load again.
                 if removed.is_empty() && dropped.is_empty() && db.changes() == baseline {
+                    eprintln!("[startup-log] sync: library unchanged — no tags re-read, nothing to reload");
                     return Ok(None);
                 }
                 // The files are looked for afterwards, on a thread of their

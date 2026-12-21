@@ -23,13 +23,21 @@ impl Browser {
         let started = std::thread::Builder::new()
             .name("missing files".into())
             .spawn(move || {
-                let checked = paths
+                let t0 = std::time::Instant::now();
+                let checked: Vec<(PathBuf, bool)> = paths
                     .into_iter()
                     .map(|p| {
                         let missing = !p.exists();
                         (p, missing)
                     })
                     .collect();
+                let missing = checked.iter().filter(|(_, m)| *m).count();
+                eprintln!(
+                    "[startup-log] check_missing: {} files stat-ed, {} missing, {:?}",
+                    checked.len(),
+                    missing,
+                    t0.elapsed()
+                );
                 let _ = tx.send(checked);
             });
         if started.is_ok() {

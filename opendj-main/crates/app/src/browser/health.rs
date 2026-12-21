@@ -1096,6 +1096,7 @@ impl Browser {
     /// Works out which tracks are copies of others, without reading their
     /// files, and forgets the groups worked out before.
     pub(super) fn refresh_dupes(&mut self) {
+        let dupes_t0 = std::time::Instant::now();
         self.dupe_groups = OnceCell::new();
         self.links = self
             .db
@@ -1126,6 +1127,11 @@ impl Browser {
             .flat_map(|g| g.tracks)
             .collect();
         self.quarantined = self.count_quarantined();
+        eprintln!(
+            "[startup-log] dupes recomputed in {:?}: {} duplicate tracks (in-memory, no file reads)",
+            dupes_t0.elapsed(),
+            self.duplicates.len()
+        );
         // Which tracks are copies changed, so the Duplicate check did.
         self.invalidate_health_cache();
     }
@@ -1632,6 +1638,9 @@ impl Browser {
         let mut covers = HashMap::new();
         let mut bitrates = Vec::new();
         let mut look = Vec::new();
+        let mut cover_no_record = 0usize;
+        let mut cover_stale = 0usize;
+        let mut cover_no_bitrate = 0usize;
         for t in &tracks {
             let Some(path) = file_path(t) else { continue };
             if t.info.missing {
@@ -1643,9 +1652,24 @@ impl Browser {
                     covers.insert(t.id, found.cover);
                     bitrates.extend(found.bitrate.map(|b| (t.id, b)));
                 }
-                _ => look.push((t.id, path.to_path_buf(), t.album.clone())),
+                _ => {
+                    match saved.get(&t.id) {
+                        None => cover_no_record += 1,
+                        Some(f) if f.bitrate.is_none() => cover_no_bitrate += 1,
+                        Some(_) => cover_stale += 1,
+                    }
+                    look.push((t.id, path.to_path_buf(), t.album.clone()))
+                }
             }
         }
+        eprintln!(
+            "[startup-log] health covers: {} reused, {} queued (no record {}, stale mtime {}, no bitrate {})",
+            covers.len(),
+            look.len(),
+            cover_no_record,
+            cover_stale,
+            cover_no_bitrate
+        );
         let mut folders = settings::music_folders();
         folders.extend(self.folders.all().into_iter().map(Path::to_path_buf));
         folders.extend(self.mixed_sets.clone());
@@ -1680,6 +1704,10 @@ impl Browser {
         // the others are made again in the background.
         let mut sounds = HashMap::new();
         let mut listen = Vec::new();
+        let mut sound_reuse = 0usize;
+        let mut sound_no_record = 0usize;
+        let mut sound_stale = 0usize;
+        let mut sound_no_cutoff = 0usize;
         for t in self
             .library
             .iter()
@@ -1689,14 +1717,30 @@ impl Browser {
             match saved_sounds.get(&t.id) {
                 // Listened to before cutoffs were measured: listen again.
                 Some(s) if s.mtime == mtime_of(t.as_ref(), path) && s.cutoff.is_some() => {
+                    sound_reuse += 1;
                     if !s.print.is_empty() {
                         sounds.insert(t.id, s.print.clone());
                     }
                     cutoffs.extend(s.cutoff.map(|hz| (t.id, hz)));
                 }
-                _ => listen.push((t.id, path.to_path_buf())),
+                _ => {
+                    match saved_sounds.get(&t.id) {
+                        None => sound_no_record += 1,
+                        Some(s) if s.cutoff.is_none() => sound_no_cutoff += 1,
+                        Some(_) => sound_stale += 1,
+                    }
+                    listen.push((t.id, path.to_path_buf()))
+                }
             }
         }
+        eprintln!(
+            "[startup-log] health sounds: {} reused, {} queued (no record {}, stale mtime {}, no cutoff {})",
+            sound_reuse,
+            listen.len(),
+            sound_no_record,
+            sound_stale,
+            sound_no_cutoff
+        );
         for (id, hz) in cutoffs {
             self.health.set_cutoff(id, hz);
         }
@@ -1725,6 +1769,10 @@ impl Browser {
                 eprintln!("can't save fingerprints: {e}");
             }
         }
+        eprintln!(
+            "[startup-log] poll_sounds: saved {} fingerprints",
+            found.len()
+        );
         for (id, sound) in found {
             if let Some(hz) = sound.cutoff {
                 self.health.set_cutoff(id, hz);
@@ -1869,6 +1917,7 @@ impl Browser {
                 eprintln!("can't save covers: {e}");
             }
         }
+        eprintln!("[startup-log] poll_covers: saved {} covers", found.len());
         self.refresh_tree();
         if matches!(
             self.current_shown(),
