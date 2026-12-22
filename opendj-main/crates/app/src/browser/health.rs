@@ -1818,10 +1818,6 @@ impl Browser {
                 eprintln!("can't save fingerprints: {e}");
             }
         }
-        eprintln!(
-            "[startup-log] poll_sounds: saved {} fingerprints",
-            found.len()
-        );
         for (id, sound) in found {
             if let Some(hz) = sound.cutoff {
                 self.health.set_cutoff(id, hz);
@@ -1966,7 +1962,6 @@ impl Browser {
                 eprintln!("can't save covers: {e}");
             }
         }
-        eprintln!("[startup-log] poll_covers: saved {} covers", found.len());
         self.refresh_tree();
         if matches!(
             self.current_shown(),

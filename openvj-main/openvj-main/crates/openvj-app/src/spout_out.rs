@@ -50,19 +50,6 @@ impl SpoutOutput {
         self.enabled
     }
 
-    /// Whether frames are actually flowing. The DX sender exposes no receiver count,
-    /// so this reports "sender created and has published at least one frame".
-    pub fn is_receiving(&self) -> bool {
-        #[cfg(windows)]
-        return self.sender.as_ref().is_some_and(|s| s.is_initialized());
-        #[cfg(not(windows))]
-        false
-    }
-
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
     /// Creates the sender on first use and asks the engine to render the shared-output
     /// target. Must run *after* `SyphonOutput::before_render` on Windows (Syphon's
     /// Windows stub clears the shared-output flag), and is a no-op off Windows so the

@@ -26,9 +26,6 @@ use crate::settings;
 pub const ENABLED: &str = "sidecar_enabled";
 /// Settings key: the sidecar's internal render size, 720 (default) or 1080.
 pub const INTERNAL_RES: &str = "vj_internal_res";
-/// Settings key: open the output window automatically (M4 state machine).
-#[allow(dead_code)]
-pub const OUTPUT_AUTO: &str = "output_window_auto";
 /// Settings key: audio-only output look, `"visual"` (default) or `"modern"`.
 pub const AUDIO_MODE: &str = "output_audio_mode";
 /// Settings key: how strongly the modern look's ambient background glows,

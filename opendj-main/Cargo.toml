@@ -4,7 +4,7 @@ members = ["crates/control", "crates/mcp", "crates/engine", "crates/controllers"
 exclude = ["third_party"]
 
 [workspace.package]
-version = "0.9.9-dev"
+version = "1.0.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
 
